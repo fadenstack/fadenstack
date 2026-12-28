@@ -35,6 +35,7 @@
     "dark": "切换到深色模式"
   },
   "nav": {
+    "server_certificate": "服务器证书",
     "dashboard": "仪表盘",
     "containers_group": "容器",
     "containers": "容器",
@@ -848,6 +849,7 @@
     "enabled": "已启用",
     "error_unexpected": "出现了问题。",
     "refresh": "刷新",
+    "search_placeholder": "搜索…",
     "saving": "正在保存…",
     "skip": "跳过",
     "mode": "模式",
@@ -1035,6 +1037,7 @@
       "approvals": "审批"
     },
     "groups": {
+      "app_origins": "允许的应用网站",
       "auth": "认证",
       "infrastructure": "基础设施",
       "pii": "PII",
@@ -3807,6 +3810,32 @@
       "host_mode": "机器之间的加密要求 Ray 在代理的运行时容器中运行。{{hosts}} 直接在机器本身上运行 Ray，无法应用加密。请在该机器上运行代理的运行时容器。",
       "switch_off_warning": "Ray 在机器之间的流量将以未加密方式经过网络。"
     },
+    "head_models": {
+      "title": "头节点机器上的模型",
+      "runs": "运行模型",
+      "coordinates": "仅协调",
+      "restarting": "正在重启",
+      "runs_detail": "头节点机器与其他机器一样运行模型。它还运行 Ray 的控制存储以及 Serve 的控制器和代理。",
+      "coordinates_detail": "头节点机器运行 Ray 的控制存储以及 Serve 的控制器和代理。它不向 Ray 提供加速器，因此模型在其他机器上运行。",
+      "switch": "在头节点机器上运行模型",
+      "help": "当头节点机器同时承载 Fadenstack 服务器时，请关闭此项。在那里运行的模型会占用服务器所需的内存，在与系统共享内存的 GPU 上尤其如此。",
+      "off_warning": "集群将在每台机器上重启。其模型会停止并重新加载，大型模型需要几分钟。原先在头节点机器上的模型需要其他机器上有空间。",
+      "on_warning": "集群将在每台机器上重启。其模型会停止并重新加载，大型模型需要几分钟。",
+      "restart_confirm": "重启集群"
+    },
+    "machine_caps": {
+      "title": "服务器旁的模型内存",
+      "detail": "在同时运行 Fadenstack 服务器的机器上，此集群的模型合计只能占用 faden tune 在该机器上为模型保留的份额。保存模型、提高其份额或副本数，或启动模型时，如果会超过该份额，将被拒绝。其他机器不受检查。",
+      "col_machine": "机器",
+      "col_server": "Fadenstack 服务器",
+      "server_label": "{{machine}} 运行 Fadenstack 服务器",
+      "server_help": "勾选同时运行 Fadenstack 服务器的机器。若 faden tune 未在该机器上为模型保留份额，则不做任何检查。",
+      "server_found": "已自动识别",
+      "server_auto": "在保存选择之前，由 faden deploy --local-node 在服务器所在主机上加入的机器会被自动勾选。取消勾选并保存，即不检查任何机器。",
+      "placement_note": "Ray 在多台机器之间自由放置的副本不计入任何单台机器。",
+      "save": "保存",
+      "saved": "已保存。"
+    },
     "model_downloads": {
       "title": "机器从哪里获取模型",
       "title_standalone": "Mac 从哪里获取模型",
@@ -4136,7 +4165,8 @@
       "help": "先存放权重，其余用于会话。若其他模型共用显卡，请预留空间。",
       "help_bytes": "每张 {{total}} 显卡最多使用 {{size}}：先存放权重，其余用于会话。",
       "help_mac": "最多使用 Mac 提供的 {{total}} 中的 {{size}}：先存放权重，其余用于会话。",
-      "default": "未设置：将使用 {{pct}}%。"
+      "default": "未设置：将使用 {{pct}}%。",
+      "default_server": "未设置：将使用 {{pct}}%，即服务器旁剩余的空间。"
     },
     "kv8": {
       "label": "8 位上下文缓存",
@@ -4281,6 +4311,9 @@
     "copies_label": "副本数",
     "copies_help_one": "按此规模，集群可容纳 {{count}} 个副本。",
     "copies_help_other": "按此规模，集群可容纳 {{count}} 个副本。副本越多，可同时服务的人越多。",
+    "copies_help_server_one": "在服务器旁，还有 {{count}} 个副本的空间，占加速器内存的 {{pct}}%。",
+    "copies_help_server_other": "在服务器旁，最多还有 {{count}} 个副本的空间。按当前数量，每个副本占加速器内存的 {{pct}}%。",
+    "copies_help_server_full": "在服务器旁，空闲的加速器内存不到 {{pct}}%。请先停止服务器所在机器上的一个模型，或降低其份额。",
     "name_label": "部署名称",
     "name_help": "小写字母、数字和连字符。显示在列表和日志中。",
     "name_invalid": "请使用小写字母、数字和连字符，并以字母或数字开头。",
@@ -4614,7 +4647,7 @@
         "read": "读取",
         "write": "写入",
         "destructive": "破坏性",
-        "unknown": "未分类（始终询问）"
+        "unknown": "未分类（询问）"
       },
       "status": {
         "new": {
@@ -4771,7 +4804,7 @@
       "local_mcp_disable": "不允许",
       "local_mcp_allow": "允许",
       "local_mcp_disable_help": "SDK 不连接本地 MCP 服务器，开发者模式下的用户除外。",
-      "local_mcp_allow_help": "SDK 可以连接用户电脑上的 MCP 服务器。它们的工具未分类，因此总会先询问。",
+      "local_mcp_allow_help": "SDK 可以连接用户电脑上的 MCP 服务器。它们的工具未分类：除“绕过”模式外，它们在运行前都会先询问，且“只读”模式不提供它们。",
       "local_mcp_advanced": "高级",
       "local_mcp_plain_http": "允许在本地网络中使用未加密的 HTTP",
       "local_mcp_plain_http_help": "关闭：应用通过 https 或在用户自己的电脑上访问其 MCP 服务器。开启：也可以通过未加密的 HTTP 访问本地网络中的地址。网络中的任何人都能读取和更改发往此类服务器以及来自它的内容；切勿用于机密信息。开发者模式不会改变这一点。",
@@ -4837,7 +4870,7 @@
       "place_app": "应用",
       "place_desk": "桌面",
       "target_argument": "参数",
-      "place_help": "位置：指明调用在何处执行的参数（JSON 指针，例如 /path），以及该位置的类型。工作授权仅涵盖工具在其所列位置内的调用；在这类授权下，没有位置的工具始终会询问。"
+      "place_help": "位置：指明调用在何处执行的参数（JSON 指针，例如 /path），以及该位置的类型。工作授权仅涵盖工具在其所列位置内的调用。这类授权不涵盖没有位置的工具。"
     },
     "versions": {
       "version": "版本",
@@ -5008,7 +5041,7 @@
     "priority_help": "数值越低越先尝试；第一条匹配的规则生效。",
     "rules": {
       "title": "工具规则",
-      "description": "按名称禁止某个工具，或在其运行前询问用户。适用于每个聊天和每个智能体。多条规则匹配时，不论优先级，“禁止”优先于“先询问”。",
+      "description": "按名称禁止某个工具、在其运行前询问用户或允许它。规则适用于每个智能体和聊天，或只适用于一个智能体。多条规则匹配时，不论优先级，“禁止”优先，其次是“先询问”。",
       "priority_help": "为操作相同的规则排序：第一条提供显示的消息。“禁止”始终优先于“先询问”。",
       "add": "添加规则",
       "create_title": "新建工具规则",
@@ -5027,12 +5060,20 @@
       "category": "类别",
       "enabled": "启用",
       "off": "关闭",
-      "no_effect": "无效果",
-      "allow_gone": "“允许”已取消：它不会改变任何结果，因为匹配的“禁止”或“先询问”总是优先。请将此规则改为“禁止”或“先询问”，或将其删除。若要让工具无需询问即可运行，请为它设置工具类别。"
+      "allow_help": "让读取或写入类工具无需工具模式的询问即可运行。破坏性或未分类的工具在“绕过”模式之外仍会询问。",
+      "allow_open_world_note": "对于会访问组织外部的工具（例如网页搜索），“允许”意味着它无需询问即可运行，在“询问”模式下也是如此。它发送的内容随后会不经询问离开您的组织。",
+      "allow_every_tool": "允许规则须写明适用的工具：模式在任何 * 之前至少要有 3 个字符（web_search、mcp.github.*）。",
+      "allow_every_server": "MCP 工具的允许规则须在任何 * 之前写明服务器名（mcp.github.*，而非 mcp.*）。",
+      "agent": "智能体",
+      "agent_help": "留空表示适用于每个智能体和聊天，或输入某个智能体的地址或 ID。",
+      "every_agent": "每个智能体",
+      "legacy_allow": "升级时已关闭",
+      "legacy_allow_help": "0.7.5 版本之前的允许规则。它当时不起作用，因此升级时被关闭。请检查后开启或删除。",
+      "reenable_help": "仅当这些工具应无需询问即可运行时才开启。"
     },
     "classes": {
       "title": "工具类别",
-      "description": "工具做什么——读取、写入或破坏——供工具模式据此处理。没有规则分类的工具为未分类，总会先询问。",
+      "description": "工具做什么（读取、写入或破坏），供工具模式据此处理。无人分类的工具为未分类：除“绕过”模式外，它在运行前都会先询问，且“只读”模式不提供它。",
       "add": "添加类别",
       "create_title": "新建工具类别",
       "edit_title": "编辑工具类别",
@@ -5042,12 +5083,36 @@
       "annotations": "按其 MCP 服务器的说明",
       "help_read": "只读取：除“关闭”外的所有模式都会运行。",
       "help_write": "会更改内容：在“自动”中运行，在“询问”中先询问。",
-      "help_destructive": "会删除或无法撤销：总会先询问。",
+      "help_destructive": "会删除或无法撤销：除“绕过”模式外，它在运行前都会先询问，且“只读”模式不提供它。",
       "help_annotations": "信任这些工具的 MCP 服务器提供的注解。",
       "open_world": "对外部生效",
       "open_world_help": "工具是否作用于组织之外。会被记录并显示。",
       "open_world_unset": "未说明",
-      "note": "备注"
+      "note": "备注",
+      "origin": "来源",
+      "origin_admin": "您的规则",
+      "origin_default": "默认",
+      "origin_sdk": "已从 SDK 接受",
+      "edit_default_note": "保存后，这将成为您的规则，并优先于代理的约定。",
+      "agent": "代理",
+      "sdk_title": "SDK 提议的工具",
+      "sdk_description": "SDK 为其自身工具提出的建议。此版本中无法接受任何建议，因为应用的工具或本地 MCP 服务器的工具可能使用相同的名称。被提议的工具仍未分类：除“绕过”模式外，它在运行前都会先询问，且“只读”模式不提供它。",
+      "sdk_empty": "没有应用提议 SDK 工具。",
+      "sdk_tool": "工具",
+      "sdk_declared_class": "提议的类别",
+      "sdk_declared_by": "SDK",
+      "sdk_status": "状态",
+      "sdk_status_proposed": "已提议",
+      "sdk_status_accepted": "已接受",
+      "sdk_status_changed": "已更改",
+      "sdk_accept": "接受",
+      "sdk_accept_title": "接受 SDK 工具",
+      "sdk_accept_help": "您选择的类别仅适用于此代理和这个确切名称。重命名后的工具将再次变为未分类。",
+      "sdk_lower_warning": "此类别低于 SDK 提议的类别。",
+      "sdk_variants_disagree": "应用意见不一",
+      "sdk_variants_disagree_help": "此应用版本的清单为该工具提出了不同的类别或范围。显示的是更严格的一个。",
+      "sdk_not_acceptable": "仍未分类",
+      "sdk_not_acceptable_help": "此版本中无法接受任何 SDK 工具。应用的工具或本地 MCP 服务器的工具可能使用相同的名称，该类别也会作用于它。除“绕过”模式外，该工具在运行前都会先询问，且“只读”模式不提供它。"
     },
     "decisions": {
       "title": "决定",
@@ -5075,7 +5140,8 @@
         "approval_required": "需要审批",
         "approved": "已批准",
         "rejected": "已拒绝",
-        "expired": "已过期"
+        "expired": "已过期",
+        "allowed": "按规则允许"
       }
     },
     "grants": {
@@ -6206,5 +6272,74 @@
     "models_copying": "正在复制…",
     "models_delete_failed": "无法删除模型：{{error}}",
     "models_load_failed": "无法加载此 Mac 上的模型：{{error}}"
+  },
+  "account": {
+    "tool_rules": {
+      "menu": "我的工具规则",
+      "title": "我的工具规则",
+      "subtitle": "在您自己的聊天和智能体中，让工具运行前先询问，或将其关闭。",
+      "back": "返回",
+      "description": "您的规则只能让限制更严格。管理员的规则仍然适用，您不能在这里允许工具。更改从您的下一次工具调用起生效。",
+      "empty": "没有您自己的规则：工具按管理员的设置运行。",
+      "add": "添加规则",
+      "create_title": "新规则",
+      "remove_title": "删除此规则？",
+      "pattern": "工具",
+      "pattern_help": "工具名称，或带 * 的模式：web_search、own-planner__*。",
+      "action_label": "操作",
+      "action": {
+        "approval_required": "先询问",
+        "deny": "关闭"
+      },
+      "action_help": "先询问：您确认每次调用。关闭：该工具不会运行。",
+      "agent": "智能体",
+      "agent_help": "留空表示适用于您所有的智能体和聊天，或输入某个智能体的地址或 ID。",
+      "every_agent": "所有智能体"
+    }
+  },
+  "server_certificate": {
+    "intro": "通过 HTTPS 打开此服务器的设备必须信任其证书。如果服务器使用自己的证书颁发机构，请在每台设备上安装一次该机构的证书。之后浏览器和应用连接时不会再出现警告。",
+    "none": "此服务器未使用自己的证书颁发机构：HTTPS 已关闭，或其证书来自设备已信任的公共颁发机构。无需安装任何内容。",
+    "failed": "无法加载服务器的证书信息。请重新加载页面后重试。",
+    "download": "下载证书 (ca.crt)",
+    "public_only": "该文件只包含公开证书，从不包含密钥。信任它的设备会接受该机构颁发的所有证书：请只在使用此服务器的设备上安装。",
+    "fingerprint": "SHA-256 指纹",
+    "compare": "您的设备会在证书详细信息中显示相同的指纹。为确保文件在传输途中未被替换，请将其与在服务器本机安装目录的 tls 文件夹中读取的值进行比较：",
+    "steps_title": "在您的设备上安装",
+    "terminal": "或在终端中：",
+    "terminal_admin": "或在以管理员身份运行的终端中：",
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iPhone 和 iPad"
+    },
+    "steps": {
+      "windows": {
+        "1": "打开下载的 ca.crt，选择“安装证书”。",
+        "2": "选择“本地计算机”，然后选择“将所有的证书都放入下列存储”。",
+        "3": "选择“受信任的根证书颁发机构”并完成。"
+      },
+      "macos": {
+        "1": "打开下载的 ca.crt。“钥匙串访问”会添加它；请选择“系统”钥匙串。",
+        "2": "在那里打开该证书，展开“信任”，将“使用此证书时”设为“始终信任”。"
+      },
+      "linux": {
+        "1": "Debian 和 Ubuntu：",
+        "2": "Fedora 和 Red Hat：",
+        "3": "Firefox 有自己的列表：设置、隐私与安全、证书、查看证书、证书颁发机构、导入。"
+      },
+      "android": {
+        "1": "打开“设置”、“安全”（或“安全和隐私”）、“更多安全设置”、“加密与凭据”。",
+        "2": "选择“安装证书”，然后选择“CA 证书”，再选择 ca.crt。",
+        "3": "菜单名称因设备制造商和 Android 版本而异。"
+      },
+      "ios": {
+        "1": "在 Safari 中打开 ca.crt，并允许下载描述文件。",
+        "2": "打开“设置”、“通用”、“VPN 与设备管理”，安装该描述文件。",
+        "3": "然后打开“设置”、“通用”、“关于本机”、“证书信任设置”，为它开启完全信任。"
+      }
+    }
   }
 }

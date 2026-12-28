@@ -9,7 +9,7 @@ what people see when a rule stops something.
 - For personal data: the **PII / Privacy** module is on (**Settings → Modules**; see
   [Modules](index.md#modules)). Its pages are under **Privacy (PII)**. Without it, nothing is masked, with one
   exception: see [When the module is off](#when-the-module-is-off).
-- For tool rules: **Agents → Governance**. It needs no module.
+- For tool rules: **Agents → Governance**. In this version, only superusers can set them. It needs no module.
 
 ## Personal data
 
@@ -188,41 +188,75 @@ found something, not a measurement of how much personal data was successfully re
 
 ## Tool rules
 
-![Agents → Governance on the Tool rules tab, beside Tool classes and Decisions: no rules yet, and Add rule](../images/administer/governance.png)
+![Agents → Governance on the Tool rules tab, beside Tool classes, Decisions and Active grants: no rules yet, an Agent column, and Add rule](../images/administer/governance.png)
 
 **Agents → Governance → Tool rules** decides, by name, what happens when a model wants to run a tool:
 
 1. Select **Add rule**.
 
-    ![New tool rule: Name, Tool pattern, Action set to Deny, Message to the user, Category, Priority 100 and Enabled](../images/administer/governance-add-rule.png)
+    ![New tool rule: Name, Tool pattern, Action set to Deny, Agent, Message to the user, Category, Priority 100 and Enabled](../images/administer/governance-add-rule.png)
 
 2. Give it a **Name** (for you) and a **Tool pattern**: a tool name, or a pattern with `*`, such as
    `mcp.github.*`, `knowledge_search` or `*`.
-3. Choose the **Action**: **Deny** or **Ask first** (the person approves each call). A rule also covers the
-   tools an agent's app runs itself, such as the browser and Office agents' tools: the app asks every time,
-   whatever the person allowed before, and an app that cannot ask is not offered the tool.
-4. Write the **Message to the user**: what people are told when the rule applies.
-5. Set the **Priority**. It orders rules with the same action: when several of them match, the one with the
+3. Choose the **Action**: **Deny**, **Ask first** (the person approves each call) or **Allow** (see
+   [Allow a tool](#allow-a-tool)).
+4. Leave **Agent** empty for every agent and chat, or enter one agent's address or ID.
+5. Write the **Message to the user**: what people are told when the rule applies.
+6. Set the **Priority**. It orders rules with the same action: when several of them match, the one with the
    lowest number gives the message.
-6. Save it. Rules apply at once.
+7. Save it. Rules apply at once.
 
 Without rules, tools run as the tool mode says.
 
+A rule also covers the tools an agent's app runs itself, such as the browser and Office agents' tools. Under
+**Ask first**, the app asks every time, whatever the person allowed before. An app that cannot ask is not offered
+the tool.
+
+!!! note "Rules are not a sandbox"
+    They match tool names, and whoever provides a tool chooses its name. A rule on `web_search` covers every tool
+    called `web_search`.
+
 ### When several rules match {#when-several-rules-match}
 
-**Deny** wins over **Ask first**, whatever their priority. To leave some tools out of a **Deny** rule, make its
-pattern narrower: deny `mcp.github.delete_*` rather than `mcp.github.*`. To let a tool run without asking, give
-it a tool class (see [Tool classes and tool modes](#tool-classes-and-tool-modes)).
+**Deny** wins over **Ask first**, and both win over **Allow**, whatever their priority. To leave some tools out of
+a **Deny** rule, make its pattern narrower: deny `mcp.github.delete_*` rather than `mcp.github.*`. To let a tool
+run without asking, give it a tool class (see [Tool classes and tool modes](#tool-classes-and-tool-modes)) or
+[allow it](#allow-a-tool).
+
+### Allow a tool {#allow-a-tool}
+
+An **Allow** rule lets a tool classed as **read** or **write** run without the tool mode's question, in **Ask** too. This includes
+tools that reach outside the organisation, such as web search. What such a tool sends then leaves the organisation
+without anyone being asked.
+
+A tool you class as **read** or **write** runs under an allow. A tool set to **As its MCP server says** keeps its
+question.
+
+An allow must name its tools: at least three characters before the first `*`, and for MCP tools the server before
+any `*` (`mcp.github.*`, not `mcp.*`).
+
+These still ask, with an allow in place:
+
+- destructive and unclassified tools, outside [Bypass](#bypass);
+- a matching **Ask first** rule, yours or the person's own;
+- a tool the agent's author set to ask, such as **Always ask**;
+- an app's own checks on the device, such as the Chrome agent's question before it opens another address.
+
+An allow never offers a tool the tool mode leaves out. It never beats a **Deny** or a person's **Switch off**.
+Each call it lets run is listed in [Decisions](#decisions) as **Allowed by rule**, with the rule.
 
 ### Allow rules from earlier versions {#allow-rules}
 
-In earlier versions an **Allow** placed before a **Deny** or **Ask first** rule (a lower priority number) let the
-tool through. From this release a Deny or Ask first always wins, and Allow changes nothing. Rules made with it are
-listed as **No effect**: change them to **Deny** or **Ask first**, or delete them.
+Allow rules made before version 0.7.5 changed nothing. The upgrade to 0.7.5 switches each of them off and
+records that in the audit log. The list shows such a rule as **Switched off on upgrade**. Switch one on only if
+its tools should run without asking; otherwise delete it.
+
+An MCP server set up before version 0.7.1 may have a tool prefix with a dot, such as `a.b`. An allow for `mcp.a.*`
+then reaches that server's tools too. Name them exactly, or give the server a new prefix.
 
 ### Tool classes and tool modes
 
-![Agents → Governance on the Tool classes tab: no classes yet, so every server tool is unclassified, and Add class](../images/administer/governance-classes.png)
+![Agents → Governance on the Tool classes tab: five default rows, all read, web_search reaching outside, and an empty list of tools the SDKs propose](../images/administer/governance-classes.png)
 
 **Agents → Governance → Tool classes** says what tools do, by pattern: **read**, **write**, **destructive**,
 or **As its MCP server says** (trust what the tool's MCP server declares about itself). **Reaches outside**
@@ -248,16 +282,20 @@ as **read** or **write**. A fifth mode, [Bypass](#bypass), is off unless you all
 Fadenstack's own tools (the knowledge base search, the time, the tool search) are read tools.
 So is `find_tool`, the search the agent SDKs bring when an agent allows **Local MCP servers** (see
 [Agents](agents.md)): it only finds the tools of the MCP servers on the person's computer and switches them on for the
-chat. Each tool it finds is unclassified and asks first, every time.
+chat. Each tool it finds is unclassified: outside [Bypass](#bypass) it asks before each call, and **Read only** does not
+offer it.
 
-The agent SDKs keep five tool names for their own tools, so no app's tool can take one, and the gateway gives each its
-class unless your rule or the agent's **Host tools** say otherwise:
+The agent SDKs keep six tool names for their own tools. Five of them have a class by default, unless the agent's
+**Host tools** say otherwise. Each default is a row in **Tool classes**: a class you set there comes before the
+agent's own. A deleted default leaves its tool unclassified, so it asks, unless the agent's **Host
+tools** class it.
 
 | Tool | Class | Reaches the model where the agent allows |
 |---|---|---|
 | `find_tool` | read | always |
+| `read_result` (reads back an earlier tool result of the chat) | read | always |
 | `load_skill`, `read_skill_resource` (the person's own skills) | read | **Local skills** |
-| `web_search` | read, reaches outside: asks below **Auto** | **Local MCP servers** |
+| `web_search` | read, reaches outside: asks below **Auto**, unless an allow covers it | **Local MCP servers** |
 | `run_skill_script` | | never: skill scripts stay off |
 
 Where the agent does not allow it, the tool is held back, whatever its Host tools list.
@@ -367,9 +405,9 @@ attempt is recorded in the audit log.
 
 **Agents → Governance → Decisions** lists what the checks decided: when, at which stage (**Prompt**,
 **Answer**, **Tool**), the outcome (**Blocked**, **Approval required**, **Approved**, **Rejected**,
-**Expired**), what the person was told, the user, the agent and the request. The refused text itself is never
-stored: only a keyed fingerprint, so the same text refused twice shows the same value, and nobody can read it
-back.
+**Expired**, **Allowed by rule**), what the person was told, the user, the agent and the request. The refused
+text itself is never stored: only a keyed fingerprint, so the same text refused twice shows the same value, and
+nobody can read it back.
 
 ### Running grants {#running-grants}
 
@@ -423,6 +461,7 @@ Apps that cannot do the second sign-in (older SDK versions) are not offered Bypa
 |---|---|
 | A tool rule denied a tool | The tool line says **Not run**. The model is told, with the rule's message, and carries on without it. |
 | A tool needs approval | "… wants to run", with **Approve** and **Decline**. Without an answer within five minutes, the call is not run (**Expired**). |
+| The server could not read the tool rules | Each call that would run asks: "Your administrator's tool rules could not be read right now, so this tool asks first." No grant and no approval for the chat answers it. A person can then approve a call that a **Deny** rule would have refused. |
 | The personal data filter could not run, and the policy blocks | The reply fails with "PII service unavailable and fail_action=block." Nothing was sent to the model. |
 | The filter ran out of time for a long text, and the policy blocks | The reply fails with "The PII check took longer than its limit for this request (pii_deadline_exceeded) …". Nothing was sent. See [Local PII on CPU or GPU](../operate/installing.md#local-pii-on-cpu-or-gpu). |
 | The request is larger than the filter takes at once, and the policy blocks | The reply fails with "The request is too large for the PII check (pii_input_too_large) …". Nothing was sent. A shorter conversation, fewer tools or smaller tool results fit. |

@@ -35,6 +35,7 @@
     "dark": "Cambiar a modo oscuro"
   },
   "nav": {
+    "server_certificate": "Certificado del servidor",
     "dashboard": "Panel",
     "containers_group": "Contenedores",
     "containers": "Contenedores",
@@ -848,6 +849,7 @@
     "enabled": "Activado",
     "error_unexpected": "Algo salió mal.",
     "refresh": "Actualizar",
+    "search_placeholder": "Buscar…",
     "saving": "Guardando…",
     "skip": "Omitir",
     "mode": "Modo",
@@ -1035,6 +1037,7 @@
       "approvals": "Aprobaciones"
     },
     "groups": {
+      "app_origins": "Sitios web de aplicaciones permitidos",
       "auth": "Auth",
       "infrastructure": "Infraestructura",
       "pii": "PII",
@@ -3807,6 +3810,32 @@
       "host_mode": "El cifrado entre máquinas necesita que Ray se ejecute en el contenedor de runtime del agente. {{hosts}} ejecuta Ray en la propia máquina y no puede aplicarlo. Ejecute allí el contenedor de runtime del agente.",
       "switch_off_warning": "El tráfico de Ray entre las máquinas cruzará la red sin cifrar."
     },
+    "head_models": {
+      "title": "Modelos en la máquina principal",
+      "runs": "Ejecuta modelos",
+      "coordinates": "Solo coordina",
+      "restarting": "Reiniciando",
+      "runs_detail": "La máquina principal ejecuta modelos como las demás máquinas. También ejecuta el almacén de control de Ray y el controlador y el proxy de Serve.",
+      "coordinates_detail": "La máquina principal ejecuta el almacén de control de Ray y el controlador y el proxy de Serve. No ofrece ningún acelerador a Ray, así que los modelos se ejecutan en las demás máquinas.",
+      "switch": "Ejecutar modelos en la máquina principal",
+      "help": "Desactívelo cuando la máquina principal aloje también el servidor de Fadenstack. Un modelo allí ocupa memoria que el servidor necesita, sobre todo con una GPU que comparte la memoria del sistema.",
+      "off_warning": "El clúster se reinicia en todas las máquinas. Sus modelos se detienen y vuelven a cargarse, lo que lleva minutos para un modelo grande. Los modelos de la máquina principal necesitan sitio en las demás máquinas.",
+      "on_warning": "El clúster se reinicia en todas las máquinas. Sus modelos se detienen y vuelven a cargarse, lo que lleva minutos para un modelo grande.",
+      "restart_confirm": "Reiniciar el clúster"
+    },
+    "machine_caps": {
+      "title": "Memoria para modelos junto al servidor",
+      "detail": "En la máquina que también ejecuta el servidor de Fadenstack, los modelos de este clúster juntos solo pueden ocupar la cuota que faden tune reserva allí para los modelos. Guardar un modelo, aumentar su cuota o sus copias, o iniciarlo se rechaza si superara esa cuota. Las demás máquinas no se comprueban.",
+      "col_machine": "Máquina",
+      "col_server": "Servidor de Fadenstack",
+      "server_label": "{{machine}} ejecuta el servidor de Fadenstack",
+      "server_help": "Marque la máquina que también ejecuta el servidor de Fadenstack. Si faden tune no reserva allí ninguna cuota para los modelos, no se comprueba nada.",
+      "server_found": "Detectada automáticamente",
+      "server_auto": "Mientras no se guarde ninguna elección, queda marcada la máquina que faden deploy --local-node unió en el propio host del servidor. Desmárquela y guarde para no comprobar ninguna máquina.",
+      "placement_note": "Las copias que Ray reparte libremente entre varias máquinas no se cuentan para ninguna máquina concreta.",
+      "save": "Guardar",
+      "saved": "Guardado."
+    },
     "model_downloads": {
       "title": "De dónde obtienen los modelos las máquinas",
       "title_standalone": "De dónde obtiene los modelos el Mac",
@@ -4136,7 +4165,8 @@
       "help": "Primero los pesos; el resto guarda conversaciones. Deje espacio si otros modelos comparten la tarjeta.",
       "help_bytes": "Hasta {{size}} de cada tarjeta de {{total}}: primero los pesos, el resto para conversaciones.",
       "help_mac": "Hasta {{size}} de los {{total}} que ofrece el Mac: primero los pesos, el resto para conversaciones.",
-      "default": "Sin definir: se usa el {{pct}} %."
+      "default": "Sin definir: se usa el {{pct}} %.",
+      "default_server": "Sin definir: se usa el {{pct}} %, el sitio que queda junto al servidor."
     },
     "kv8": {
       "label": "Caché de contexto de 8 bits",
@@ -4281,6 +4311,9 @@
     "copies_label": "Copias",
     "copies_help_one": "El clúster tiene sitio para {{count}} copia de este tamaño.",
     "copies_help_other": "El clúster tiene sitio para {{count}} copias de este tamaño. Más copias atienden a más personas a la vez.",
+    "copies_help_server_one": "Junto al servidor hay sitio para {{count}} copia, con el {{pct}} % de la memoria del acelerador.",
+    "copies_help_server_other": "Junto al servidor hay sitio para hasta {{count}} copias. Con el número elegido aquí, cada una recibe el {{pct}} % de la memoria del acelerador.",
+    "copies_help_server_full": "Junto al servidor queda libre menos del {{pct}} % de la memoria del acelerador. Detenga primero un modelo en la máquina del servidor o reduzca su fracción.",
     "name_label": "Nombre del despliegue",
     "name_help": "Minúsculas, dígitos y guiones. Aparece en listas y registros.",
     "name_invalid": "Use minúsculas, dígitos y guiones, empezando por una letra o un dígito.",
@@ -4614,7 +4647,7 @@
         "read": "Lectura",
         "write": "Escritura",
         "destructive": "Destructiva",
-        "unknown": "Sin clasificar (siempre pregunta)"
+        "unknown": "Sin clasificar (pregunta)"
       },
       "status": {
         "new": {
@@ -4771,7 +4804,7 @@
       "local_mcp_disable": "No permitidos",
       "local_mcp_allow": "Permitidos",
       "local_mcp_disable_help": "El SDK no conecta servidores MCP locales, salvo para usuarios en modo desarrollador.",
-      "local_mcp_allow_help": "El SDK puede conectar servidores MCP en el equipo del usuario. Sus herramientas no están clasificadas, así que siempre preguntan.",
+      "local_mcp_allow_help": "El SDK puede conectar servidores MCP en el equipo del usuario. Sus herramientas no están clasificadas: fuera de Bypass preguntan antes de ejecutarse, y «Solo lectura» no las ofrece.",
       "local_mcp_advanced": "Avanzado",
       "local_mcp_plain_http": "Permitir HTTP sin cifrar en la red local",
       "local_mcp_plain_http_help": "Desactivado: la aplicación accede a los servidores MCP de una persona por https o en su propio equipo. Activado: también por HTTP sin cifrar, a direcciones de la red local. Cualquiera en la red puede leer y cambiar lo que va a un servidor así y lo que viene de él; no lo use nunca con secretos. El modo desarrollador no cambia esto.",
@@ -4837,7 +4870,7 @@
       "place_app": "Aplicación",
       "place_desk": "Escritorio",
       "target_argument": "Argumento",
-      "place_help": "Lugar: el argumento (un puntero JSON como /path) que indica dónde actúa una llamada y de qué tipo de lugar se trata. Una autorización de trabajo cubre las llamadas de una herramienta solo dentro de los lugares que nombra; una herramienta sin lugar siempre pregunta con una autorización así."
+      "place_help": "Lugar: el argumento (un puntero JSON como /path) que indica dónde actúa una llamada y de qué tipo de lugar se trata. Una autorización de trabajo cubre las llamadas de una herramienta solo dentro de los lugares que nombra. Una autorización así no cubre una herramienta sin lugar."
     },
     "versions": {
       "version": "Versión",
@@ -5008,7 +5041,7 @@
     "priority_help": "La más baja se prueba primero; decide la primera regla que coincida.",
     "rules": {
       "title": "Reglas de herramientas",
-      "description": "Prohibir una herramienta o preguntar al usuario antes de ejecutarla, por nombre. Se aplican a cada chat y a cada agente. Si coinciden varias reglas, «Prohibir» gana a «Preguntar antes», sea cual sea la prioridad.",
+      "description": "Prohibir una herramienta, preguntar al usuario antes de ejecutarla o permitirla, por nombre. Una regla vale para cada agente y cada chat, o para un solo agente. Si coinciden varias reglas, gana «Prohibir», luego «Preguntar antes», sea cual sea la prioridad.",
       "priority_help": "Ordena las reglas con la misma acción: la primera da el mensaje. «Prohibir» siempre gana a «Preguntar antes».",
       "add": "Añadir regla",
       "create_title": "Nueva regla de herramienta",
@@ -5027,12 +5060,20 @@
       "category": "Categoría",
       "enabled": "Activa",
       "off": "Desactivada",
-      "no_effect": "Sin efecto",
-      "allow_gone": "«Permitir» ya no existe: no cambiaba nada, porque gana un «Prohibir» o «Preguntar antes» que coincida. Cambie esta regla a «Prohibir» o «Preguntar antes», o elimínela. Para que una herramienta se ejecute sin preguntar, asígnele una clase de herramienta."
+      "allow_help": "Deja que una herramienta de lectura o escritura se ejecute sin la pregunta del modo de herramientas. Una herramienta destructiva o sin clasificar sigue preguntando fuera de Bypass.",
+      "allow_open_world_note": "Para una herramienta que sale de su organización, como la búsqueda web, «Permitir» significa que se ejecuta sin preguntar, también en el modo «Preguntar». Lo que envía sale entonces de su organización sin pregunta.",
+      "allow_every_tool": "Un permiso nombra las herramientas a las que se aplica: el patrón empieza con al menos 3 caracteres antes de cualquier * (web_search, mcp.github.*).",
+      "allow_every_server": "Un permiso para herramientas MCP nombra el servidor antes de cualquier * (mcp.github.*, no mcp.*).",
+      "agent": "Agente",
+      "agent_help": "Déjelo vacío para cada agente y chat, o escriba la dirección o el ID de un agente.",
+      "every_agent": "Cada agente",
+      "legacy_allow": "Desactivada en la actualización",
+      "legacy_allow_help": "Una regla de permiso anterior a la versión 0.7.5. Entonces no tenía efecto, por eso la actualización la desactivó. Revísela y luego actívela o elimínela.",
+      "reenable_help": "Actívela solo si estas herramientas deben ejecutarse sin preguntar."
     },
     "classes": {
       "title": "Clases de herramientas",
-      "description": "Lo que hacen las herramientas — leer, escribir o destruir — para que los modos de herramientas actúen en consecuencia. Una herramienta que ninguna regla clasifica queda sin clasificar y siempre pregunta.",
+      "description": "Lo que hacen las herramientas (leer, escribir o destruir), para que los modos de herramientas actúen en consecuencia. Una herramienta que nadie clasifica queda sin clasificar: fuera de Bypass pregunta antes de ejecutarse, y «Solo lectura» no la ofrece.",
       "add": "Añadir clase",
       "create_title": "Nueva clase de herramienta",
       "edit_title": "Editar clase de herramienta",
@@ -5042,12 +5083,36 @@
       "annotations": "Según su servidor MCP",
       "help_read": "Solo lee: funciona en todos los modos salvo Desactivado.",
       "help_write": "Cambia algo: funciona en Auto, pregunta en Preguntar.",
-      "help_destructive": "Borra o no se puede deshacer: siempre pregunta.",
+      "help_destructive": "Borra o no se puede deshacer: fuera de Bypass pregunta antes de ejecutarse, y «Solo lectura» no la ofrece.",
       "help_annotations": "Confiar en las anotaciones del servidor MCP de estas herramientas.",
       "open_world": "Llega al exterior",
       "open_world_help": "Si la herramienta llega más allá de la organización. Se registra y se muestra.",
       "open_world_unset": "Sin indicar",
-      "note": "Nota"
+      "note": "Nota",
+      "origin": "Origen",
+      "origin_admin": "Su regla",
+      "origin_default": "Predeterminado",
+      "origin_sdk": "Aceptado del SDK",
+      "edit_default_note": "Al guardar, pasa a ser su regla. Entonces se aplica antes que el contrato del agente.",
+      "agent": "Agente",
+      "sdk_title": "Herramientas que proponen los SDK",
+      "sdk_description": "Lo que los SDK proponen para sus propias herramientas. En esta versión no se puede aceptar ninguna, porque una herramienta de una app o de un servidor MCP local puede llevar el mismo nombre. Una herramienta propuesta sigue sin clasificar: fuera de Bypass pregunta antes de ejecutarse, y «Solo lectura» no la ofrece.",
+      "sdk_empty": "Ninguna aplicación ha propuesto herramientas de SDK.",
+      "sdk_tool": "Herramienta",
+      "sdk_declared_class": "Clase propuesta",
+      "sdk_declared_by": "SDK",
+      "sdk_status": "Estado",
+      "sdk_status_proposed": "Propuesto",
+      "sdk_status_accepted": "Aceptado",
+      "sdk_status_changed": "Cambiado",
+      "sdk_accept": "Aceptar",
+      "sdk_accept_title": "Aceptar herramienta del SDK",
+      "sdk_accept_help": "La clase elegida vale para este agente y este nombre exacto. Una herramienta renombrada vuelve a quedar sin clasificar.",
+      "sdk_lower_warning": "Esta clase es inferior a la que propone el SDK.",
+      "sdk_variants_disagree": "Apps en desacuerdo",
+      "sdk_variants_disagree_help": "Los manifiestos de esta versión de la app proponen clases o alcances distintos para esta herramienta. Se muestra el más estricto.",
+      "sdk_not_acceptable": "Sigue sin clasificar",
+      "sdk_not_acceptable_help": "En esta versión no se puede aceptar ninguna herramienta de SDK. Una herramienta de una app o de un servidor MCP local puede llevar el mismo nombre, y la clase también se le aplicaría. Fuera de Bypass, la herramienta pregunta antes de ejecutarse, y «Solo lectura» no la ofrece."
     },
     "decisions": {
       "title": "Decisiones",
@@ -5075,7 +5140,8 @@
         "approval_required": "Requiere aprobación",
         "approved": "Aprobado",
         "rejected": "Rechazado",
-        "expired": "Caducado"
+        "expired": "Caducado",
+        "allowed": "Permitido por regla"
       }
     },
     "grants": {
@@ -6206,5 +6272,74 @@
     "models_copying": "Copiando…",
     "models_delete_failed": "No se pudo eliminar el modelo: {{error}}",
     "models_load_failed": "No se pudieron cargar los modelos de este Mac: {{error}}"
+  },
+  "account": {
+    "tool_rules": {
+      "menu": "Mis reglas de herramientas",
+      "title": "Mis reglas de herramientas",
+      "subtitle": "Preguntar antes de que se ejecute una herramienta, o desactivarla, en sus propios chats y agentes.",
+      "back": "Volver",
+      "description": "Sus reglas solo pueden hacer las cosas más estrictas. Las reglas de su administrador siguen vigentes, y aquí no puede permitir una herramienta. Un cambio se aplica desde su próxima llamada a una herramienta.",
+      "empty": "Sin reglas propias: las herramientas se ejecutan como las configuró su administrador.",
+      "add": "Añadir regla",
+      "create_title": "Nueva regla",
+      "remove_title": "¿Eliminar esta regla?",
+      "pattern": "Herramienta",
+      "pattern_help": "Un nombre de herramienta, o un patrón con *: web_search, own-planner__*.",
+      "action_label": "Acción",
+      "action": {
+        "approval_required": "Preguntar antes",
+        "deny": "Desactivar"
+      },
+      "action_help": "Preguntar antes: usted confirma cada llamada. Desactivar: la herramienta no se ejecuta.",
+      "agent": "Agente",
+      "agent_help": "Déjelo vacío para todos sus agentes y chats, o escriba la dirección o el ID de un agente.",
+      "every_agent": "Todos los agentes"
+    }
+  },
+  "server_certificate": {
+    "intro": "Los dispositivos que abren este servidor por HTTPS deben confiar en su certificado. Si el servidor usa su propia autoridad de certificación, instale el certificado de esa autoridad una vez en cada dispositivo. Los navegadores y las aplicaciones se conectan entonces sin advertencia.",
+    "none": "Este servidor no usa una autoridad de certificación propia: HTTPS está desactivado, o su certificado procede de un emisor público en el que los dispositivos ya confían. No hay nada que instalar.",
+    "failed": "No se pudieron cargar los datos del certificado del servidor. Vuelva a cargar la página para intentarlo de nuevo.",
+    "download": "Descargar el certificado (ca.crt)",
+    "public_only": "El archivo contiene solo el certificado público, nunca una clave. Un dispositivo que confía en él acepta todo certificado que emita esta autoridad: instálelo solo en dispositivos que usen este servidor.",
+    "fingerprint": "Huella SHA-256",
+    "compare": "Su dispositivo muestra la misma huella en los detalles del certificado. Para asegurarse de que el archivo no se cambió por el camino, compárela con el valor leído en el propio servidor, en la carpeta tls de la instalación:",
+    "steps_title": "Instalarlo en sus dispositivos",
+    "terminal": "O en un terminal:",
+    "terminal_admin": "O en un terminal abierto como administrador:",
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iPhone y iPad"
+    },
+    "steps": {
+      "windows": {
+        "1": "Abra el ca.crt descargado y elija Instalar certificado.",
+        "2": "Elija Equipo local y después Colocar todos los certificados en el siguiente almacén.",
+        "3": "Elija Entidades de certificación raíz de confianza y termine."
+      },
+      "macos": {
+        "1": "Abra el ca.crt descargado. Acceso a Llaveros lo añade; elija el llavero Sistema.",
+        "2": "Abra allí el certificado, despliegue Confiar y ponga Al utilizar este certificado en Confiar siempre."
+      },
+      "linux": {
+        "1": "Debian y Ubuntu:",
+        "2": "Fedora y Red Hat:",
+        "3": "Firefox tiene su propia lista: Ajustes, Privacidad y seguridad, Certificados, Ver certificados, Autoridades, Importar."
+      },
+      "android": {
+        "1": "Abra Ajustes, Seguridad (o Seguridad y privacidad), Más ajustes de seguridad, Cifrado y credenciales.",
+        "2": "Elija Instalar un certificado, después Certificado de CA, y seleccione ca.crt.",
+        "3": "Los nombres de los menús varían según el fabricante y la versión de Android."
+      },
+      "ios": {
+        "1": "Abra ca.crt en Safari y permita la descarga del perfil.",
+        "2": "Abra Ajustes, General, VPN y gestión de dispositivos, e instale el perfil.",
+        "3": "Después abra Ajustes, General, Información, Ajustes de confianza de certificados y active la confianza total para él."
+      }
+    }
   }
 }

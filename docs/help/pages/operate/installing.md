@@ -100,6 +100,22 @@ faden runtime-images            # fetch what this release needs
 faden runtime-images --check    # what the server holds, and what is missing
 ```
 
+### Server and models on one machine
+
+If the server's host also runs the models, both share one Docker host. A break-in on one side then reaches the
+other. With the models on a second machine, each side needs its own break-in.
+
+To run models on the server's host, install with `faden deploy --local-node`. It installs a node agent on this host
+and joins it to the server. If the host has no network address of its own besides loopback, add
+`--local-node-advertise-host <address>`.
+
+The server marks this machine as its own. Its cluster's card
+[Memory for models beside the server](clusters.md#memory-for-models-beside-the-server) shows it as "Found
+automatically".
+
+A model you download in the console is stored twice on this host. One copy is in the server's model volume, the
+other in the machine's model store, each at full size.
+
 ## Sign in for the first time
 
 1. Open the address `faden deploy` printed, such as `https://ai.example.internal`.
@@ -235,6 +251,7 @@ Started by hand with `docker compose` instead, set them yourself, each to a long
 | `POSTGRES_PASSWORD` | The database login every service uses |
 | `FADEN_BACKEND_SETTINGS_MASTER_KEY` | The secrets the console stores |
 | `FADEN_BACKEND_CREDENTIAL_PEPPER` | The machines' credentials. A value of its own, which `faden secrets rotate` never changes, so the machines stay connected |
+| `FADEN_BACKEND_NATIVE_METRICS_TOKEN` | The engine metrics of a Mac (port 9468), which the server's Prometheus reads with it. After a change, the port takes the new value once the server has checked the running model again |
 | `FADEN_MCP_ENCRYPTION_KEY` | The credentials of MCP servers |
 | `FADEN_GATEWAY_ENCRYPTION_KEY` | The chats: messages, titles, memory, attachment notes. Required: the gateway does not start without it. Keep it with the backups, since chats sealed with it open with no other key |
 | `FADEN_GATEWAY_MCP_SERVICE_TOKEN`, `FADEN_BACKEND_MCP_SERVICE_TOKEN`, `FADEN_MCP_SERVICE_TOKEN` | Calls to the MCP service. One value for all three |
@@ -251,7 +268,7 @@ values that are published with the source code, and say what to set.
 
 ??? info "The keys that open content are files, not environment"
     The settings master key, the pepper, the MCP key and the chat key (and their `_PREVIOUS` values during a
-    rotation) are not in any container's environment, where `docker inspect` and the console's container pages
+    rotation), and the token for a Mac's metrics, are not in any container's environment, where `docker inspect` and the console's container pages
     would show them. Before every compose command it runs, `faden` writes them from `.env` into
     `~/fadenstack/secrets/` (readable by you only), and compose mounts each into the service that reads it, under
     `/run/secrets`. Keep changing them in `.env` as before: after a change by hand, run `faden up` so the
@@ -400,7 +417,8 @@ CPU processing is slower, especially with concurrent requests or long documents.
 
 ??? info "CPU threads and GPU memory"
     `gpu-shared` is for a GPU used by other software too. `gpu-dedicated` is for a GPU kept available for PII;
-    selecting it does not stop other software from using that GPU.
+    selecting it does not stop other software from using that GPU. Both need an x86_64 server: on an arm64 one, such
+    as an NVIDIA DGX Spark, the GPU image does not exist and PII runs on the CPU.
 
     Automatic CPU threads use half of the available threads for CPU execution, at most eight, and a quarter, at
     most two, for GPU execution. `--pii-cpu-threads 2` sets an explicit count. Container CPU limits also apply at startup.
@@ -450,8 +468,17 @@ Keep the model directory selected by the installer: `--pii-model-dir` must point
 `faden down` stops and removes the containers and keeps the data volumes, so `faden up` brings everything back.
 
 !!! warning
-    `faden down --volumes` also deletes the data volumes: the database, every chat, the model store. It cannot be
-    undone. Take a backup first and copy it off the server.
+    `faden down --volumes` also deletes the data volumes, among them the database, every chat, the logs and the
+    model store. It cannot be undone. Folders set with `FADEN_DATA_DIR` stay. Take a backup first with
+    `faden backup --include-volumes` and copy it off the server. Models are not in a backup.
+
+    `faden down --all` deletes them too. It also removes the stack's `ghcr.io/fadenstack/` images on the server, so
+    an image built there has to be built again. The machines' runtime images (`ghcr.io/fadenstack/ray-runtime-*`)
+    stay. On Linux it stops the node agent's system service (`faden-agent`)
+    and removes the service and its settings. An agent started another way can keep running: stop it as
+    [Remove a machine](machines.md#remove-a-machine) describes.
+
+    Both ask before they delete anything. Unless you answer yes, nothing changes. `-y` deletes without asking.
 
 ## When it does not work
 

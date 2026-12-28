@@ -255,19 +255,29 @@ def card_from_dict(data: dict[str, Any]) -> dict[str, Any]:
     params_by_dtype = data.get("safetensors_parameters") or {}
     siblings = [s.get("name") or "" for s in data.get("siblings") or []]
     fmt = facts.detect_format(tags, data.get("library_name"), bool(params_by_dtype), siblings)
+    quant = facts.detect_quantization(repo_id, tags, config, params_by_dtype)
+    bits = facts.weight_bits(repo_id, config, quant)
+    if fmt == "mlx":
+        # MLX has its own quantization, named by its bits; "4bit" in a name is not bitsandbytes there.
+        quant = f"int{bits}" if bits else None
     # Sized from the files vLLM loads when their sizes are known. The Hub's
     # dtype counts cover every safetensors file in the repository, so a model
     # that also ships a copy for other runtimes came out too large: gpt-oss-20b
     # at 22.7 GB for 13.8 GB of weights, "too large" for a 24 GB card it fits.
     loaded = set(_weight_files(data, siblings))
     loaded_files = [s for s in data.get("siblings") or [] if s.get("name") in loaded]
+    # Packed weights of unknown width cannot be sized from their counts: unknown, not a guess.
+    unsized = (
+        bits is None
+        and (fmt == "mlx" or quant not in (None, "fp8"))
+        and any(str(dtype).upper() in facts.PACKED_DTYPES for dtype in params_by_dtype)
+    )
     if loaded_files and all(s.get("size") for s in loaded_files):
         weights = sum(int(s["size"]) for s in loaded_files)
         if fmt == "diffusers":
             weights = facts.diffusers_memory(weights, params_by_dtype)
     else:
-        weights = facts.weights_bytes(params_by_dtype)
-    quant = facts.detect_quantization(repo_id, tags, config, params_by_dtype)
+        weights = None if unsized else facts.weights_bytes(params_by_dtype, bits)
     params_count = sum(int(v) for v in params_by_dtype.values()) if params_by_dtype else None
     name_params = facts.params_from_name(repo_id)
     if quant in {"awq", "gptq", "int4", "nvfp4", "mxfp4", "bitsandbytes"} and name_params:
@@ -458,7 +468,9 @@ class HubClient:
                 try:
                     path = hf_hub_download(repo_id, "config.json", token=self.token, cache_dir=METADATA_CACHE)
                     with open(path, encoding="utf-8") as fh:
-                        config = json.load(fh)
+                        loaded = json.load(fh)
+                    # The repository's author wrote it: a list or a text is no config (ASVS 5.0 V2.2.1).
+                    config = loaded if isinstance(loaded, dict) else {}
                 except Exception as exc:  # noqa: BLE001 - gated or broken config: the card still stands
                     log.info("marketplace: no config.json for %s: %s", repo_id, exc)
             summary = None

@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import mimetypes
 import re
 import time
@@ -62,7 +63,7 @@ from faden_gateway.services.gateway import grants
 from faden_gateway.services.gateway import tool_classes
 from faden_gateway.services.gateway.errors import GatewayError
 from faden_gateway.services.gateway.agents import AgentRequest
-from faden_gateway.services.gateway.lease import person_of
+from faden_gateway.services.gateway.lease import ClientWait, person_of
 from faden_gateway.services.gateway.llm_adapter import CONTEXT_OVERFLOW, LLMAdapter, reasoning_of
 from faden_gateway.services.gateway.observability import (
     GatewayObservability,
@@ -587,6 +588,9 @@ async def _to_the_end(step: Awaitable[Any], *, until: asyncio.Event | None = Non
 
 #: The event that closes an OpenAI-style stream.
 _DONE_EVENT = b"data: [DONE]\n\n"
+#: The status of a request whose client closed its connection before the answer was done, as nginx logs it.
+CLIENT_CLOSED = 499
+CLIENT_CLOSED_CODE = "client_closed"
 _DONE_MARK = re.compile(rb"data:[ \t]*\[DONE\]")
 
 
@@ -900,11 +904,36 @@ def _tool_arguments(call: dict[str, Any]) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def _no_key_twice(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """An object of *pairs*; a key given twice raises, as parsers differ on which one counts.
+
+    Keys that differ only in case count as the same: a client may bind arguments case-insensitively.
+    """
+    if len({key.casefold() for key, _ in pairs}) != len(pairs):
+        raise ValueError("a key given twice")
+    return dict(pairs)
+
+
+def _not_json(name: str) -> Any:
+    """``NaN``, ``Infinity`` and ``-Infinity``: Python reads them, JSON has no such numbers."""
+    raise ValueError(f"{name} is not JSON")
+
+
+def _finite(text: str) -> float:
+    """A JSON number with a fraction or exponent; one too large for a float (``1e999``) raises."""
+    value = float(text)
+    if math.isinf(value):
+        raise ValueError("a number too large to read")
+    return value
+
+
 def _arguments_unread(call: Mapping[str, Any]) -> bool:
     """Whether *call* has arguments the gateway cannot read as a JSON object (ASVS 5.0 V8.3.1).
 
     Its checks then saw ``{}`` (:func:`_tool_arguments`), where a client's lenient parser may still find
-    arguments. None at all (``""`` or missing) is ``{}`` and is read.
+    arguments. So are arguments other parsers may read otherwise: a key given twice at any depth (Python
+    keeps the last, others the first; case ignored), ``NaN`` or ``Infinity``, and a number too large for a
+    float. None at all (``""`` or missing) is ``{}`` and is read.
     """
     raw = (call.get("function") or {}).get("arguments")
     if raw is None or raw == "" or isinstance(raw, Mapping):
@@ -912,7 +941,8 @@ def _arguments_unread(call: Mapping[str, Any]) -> bool:
     if not isinstance(raw, str):
         return True
     try:
-        return not isinstance(json.loads(raw), dict)
+        read = json.loads(raw, object_pairs_hook=_no_key_twice, parse_constant=_not_json, parse_float=_finite)
+        return not isinstance(read, dict)
     except (ValueError, RecursionError):  # ValueError: also a number of over 4300 digits
         return True
 
@@ -1336,7 +1366,8 @@ class ToolModeCheck:
     """The chat's tool mode, as a governance check on each tool call.
 
     Hidden tools are not offered (``_offer_by_mode``); one called anyway is
-    refused here. A tool the mode asks about waits for the user.
+    refused here. A tool the mode asks about waits for the user, unless an admin's ``allow`` rule lifts the
+    question (``tool_classes.permit``: read and write tools only, never an author's question).
     """
 
     name = "tool_mode"
@@ -1350,8 +1381,8 @@ class ToolModeCheck:
         self.mode = mode
 
     async def check(self, ctx: gov.GovernanceContext) -> gov.GovernanceDecision | None:
-        tool = self.classifier.classify(ctx.tool_id or "")
-        decision = tool_classes.decide(self.mode, tool)
+        found = tool_classes.permit(self.mode, self.classifier, ctx.tool_id or "")
+        tool, decision = found.tool, found.decision
         if decision is tool_classes.Decision.RUN:
             return None
         return gov.GovernanceDecision(
@@ -1360,6 +1391,10 @@ class ToolModeCheck:
             category="tool_mode",
             message=tool_classes.reason(self.mode, decision, tool.approval, open_world=tool.open_world is True),
             policy_name=f"Tool mode {self.mode.value}",
+            decided_by={
+                "kind": "author" if tool.approval in ("always", "ask") else "mode", "mode": self.mode.value,
+                "toolClass": tool.tool_class.value, "classSource": tool.source,
+            },
         )
 
 
@@ -1386,6 +1421,30 @@ def _floor(req: _Prepared, name: str, verdict: gov.Verdict) -> bool:
     if verdict.check != ToolModeCheck.name:
         return True
     return req.agent is not None and name in req.agent.agent.always_asked
+
+
+def _unrecorded_lift(req: _Prepared, name: str, rule: tool_classes.AllowRule) -> gov.Verdict:
+    """The mode's question for *name* again: the record of the ``allow`` *rule* that lifted it failed (F12).
+
+    The mode's verdict, as without the rule, so it is no floor item: a grant or an approval for the chat
+    answers it as before. Its reason says why the tool asks.
+    """
+    assert req.tool_mode is not None and req.classifier is not None  # noqa: S101 - set before any call
+    tool, mode = req.classifier.classify(name), req.tool_mode.mode
+    decision = gov.GovernanceDecision(
+        outcome="approval_required", policy_id=f"tool_mode:{mode.value}:{tool.tool_class.value}",
+        category="tool_mode", policy_name=f"Tool mode {mode.value}",
+        message=f'This tool asks first: the record of administrator rule "{rule.pattern}" (allow) could not '
+        "be written.",
+        decided_by={
+            "kind": "mode", "mode": mode.value, "toolClass": tool.tool_class.value, "classSource": tool.source,
+        },
+    )
+    reasons = [{
+        "check": ToolModeCheck.name, "outcome": decision.outcome, "policy_id": decision.policy_id,
+        "category": decision.category,
+    }]
+    return gov.Verdict(decision=decision, check=ToolModeCheck.name, reasons=reasons)
 
 
 def _told_by_place(calls: Sequence[Mapping[str, Any]], call: Mapping[str, Any]) -> bool:
@@ -1603,6 +1662,9 @@ class _Prepared:
     #: The gateway's own id for the request (never the client's ``x-request-id``): what the admission checks
     #: key their reservations on, in ``AdmissionContext`` and ``UsageRecord`` alike.
     reservation_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    #: A whole answer's later rounds, its tool loop's: what each sent the model, and its answer once back
+    #: (``None`` while on its way). A client that leaves is booked on every round (``_left_usage``).
+    later_rounds: list[tuple[dict[str, Any], dict[str, Any] | None]] = field(default_factory=list)
     pii_scope: str = ""
     #: The media URLs the client sent, fetched by the gateway: (url, kind) -> data: URL (media_fetch.py).
     media: dict[tuple[str, str], str] = field(default_factory=dict)
@@ -1640,6 +1702,8 @@ class _Prepared:
     rag_context: dict[str, Any] | None = None
     trace_context: Any = None
     released: bool = False
+    #: The slot being taken back after an approval (``_take_slot_back``); ``_release`` stops it.
+    retake: asyncio.Task[bool] | None = None
     #: Whether the knowledge tools were offered to the model.
     knowledge: bool = False
     #: Whether the caller has anything in the knowledge base to search; ``None``: not asked, as the tools
@@ -2134,14 +2198,18 @@ class GatewayService:
                 error_message=exc.message,
             )
             raise
+        except asyncio.CancelledError:
+            # The client left first (views._while_connected); the call to the model is closed with this.
+            status_code, error_code = CLIENT_CLOSED, CLIENT_CLOSED_CODE
+            req.steps.fail_running(CLIENT_CLOSED_CODE)
+            raise
         finally:
             await self._release(req)
             if status_code >= 400:
                 await self._mark_turn(req, TurnStatus.FAILED.value)
-            metered, source = _metered(
-                usage, reached=req.decision is not None, status_code=status_code,
-                input_obj=_input_of(req.egress_payload or payload),
-                answer=_answer_text(result.payload) if result is not None and images is None else None,
+            metered, source = _whole_metered(
+                req, usage, status_code=status_code, input_obj=_input_of(req.egress_payload or payload),
+                answer=result.payload if result is not None else None, picture=images is not None,
             )
             await self._settle(req, metered)
             await self._book_team(req, auth)
@@ -2506,6 +2574,8 @@ class GatewayService:
                 handed = ToolCalls()
                 closing = False
                 failure: bytes | None = None
+                # Set while the client has not taken a piece: one that takes nothing for long keeps no slot.
+                waiting = req.decision.client_wait if req.decision is not None else ClientWait()
                 try:
                     async for chunk in wrapped_stream:
                         # The closing [DONE] is held back until the answer is
@@ -2522,7 +2592,13 @@ class GatewayService:
                         # Push to reconnection buffer
                         if _sbuf and _sbuf_sid:
                             _sbuf.push(_sbuf_sid, piece)
+                        waiting.since = time.monotonic()
                         yield piece
+                        waiting.since = None
+                except asyncio.CancelledError:
+                    # Starlette stops the stream when its client leaves; the call to the model ends with it.
+                    stream_status_code, stream_error_code = CLIENT_CLOSED, CLIENT_CLOSED_CODE
+                    raise
                 except Exception as exc:
                     stream_status_code = 502
                     stream_error_code = "upstream_stream_failed"
@@ -2845,14 +2921,55 @@ class GatewayService:
             default=default, limit=limit, bypass_allowed=bypass_allowed,
         )
         tools = req.agent.agent.host_tool_contract if req.agent is not None else ()
+        class_rows = await self.tenant_class_rules(auth.tenant_id)
+        if class_rows is None and not any(isinstance(c, gov.UnreadableRulesCheck) for c in req.checks):
+            req.checks.append(gov.UnreadableRulesCheck())  # every call that would run asks (F7)
+        # The admins' allow rules, read with the tool rules (``_governance_checks``), for ``permit``.
+        rule_check = next((c for c in req.checks if isinstance(c, gov.ToolRuleCheck)), None)
         req.classifier = tool_classes.Classifier(
-            rules=await tool_classes.class_rules.for_tenant(self.dao.session, auth.tenant_id),
+            rules=class_rows if class_rows is not None else tool_classes.TenantRules(),
             gateway_tools=frozenset(_GATEWAY_TOOLS),
             contract={str(t.get("name", "")): str(t.get("risk") or "") for t in tools} if req.agent else None,
             annotations=annotations,
             approvals={str(t.get("name", "")): str(t["approval"]) for t in tools if t.get("approval")},
+            # An SDK's tool an admin accepted counts for that agent alone (tool_classes.Classifier, step 4).
+            agent_id=req.agent.agent.id if req.agent is not None else None,
+            allows=rule_check.allows() if rule_check is not None else (),
         )
         req.checks.append(ToolModeCheck(req.classifier, req.tool_mode.mode))
+
+    async def tenant_class_rules(self, tenant_id: str) -> tool_classes.TenantRules | None:
+        """The tenant's tool class rows, at most 30 s old; ``None`` when they cannot be read.
+
+        Through :meth:`_read_rules`: then every call that would run asks.
+        """
+        return await self._read_rules(
+            lambda: tool_classes.class_rules.for_tenant(self.dao.session, tenant_id),
+        )
+
+    async def _read_rules(self, read: Callable[[], Awaitable[Any]]) -> Any:
+        """*read*'s rules, or ``None`` when they cannot be read: then every call that would run asks (F7).
+
+        Asks, not refuses: owner decision, 28 Dec 2026 (``gov.UnreadableRulesCheck``). Only a database or
+        network error counts as unreadable (``gov.UNREADABLE_ERRORS``); any other error is a fault in the code
+        and ends the request refused. ASVS 5.0 V16.5.3: fail closed, never open.
+
+        On Postgres the read runs in a savepoint of the request's session. A statement that fails aborts a
+        Postgres transaction; rolled back to the savepoint, the request's session reads and writes on, so the
+        call asks and its record says the rules were unreadable, on a tool round and in the host-command check
+        as at the start (ASVS 5.0 V16.5.2). Only a database that is gone ends the request refused: the
+        rollback fails too, and so does the next statement. Elsewhere (SQLite, in tests) a failed read leaves
+        the transaction open, and a savepoint cannot open while another statement is still being read.
+        """
+        session = self.dao.session
+        try:
+            if session.bind.dialect.name != "postgresql":
+                return await read()
+            async with session.begin_nested():
+                return await read()
+        except gov.UNREADABLE_ERRORS:
+            logger.exception("Tool rules unreadable; every tool call that would run asks")
+            return None
 
     async def _grant_snapshot(self, req: _Prepared, auth: AuthContext) -> None:
         """``faden.grants`` before the answer when the device has live grants for the agent (sdk/40 A2.1).
@@ -2887,7 +3004,7 @@ class GatewayService:
     def _hidden(self, req: _Prepared, name: str) -> bool:
         if req.tool_mode is None or req.classifier is None:
             return False
-        decision = tool_classes.decide(req.tool_mode.mode, req.classifier.classify(name))
+        decision = tool_classes.permit(req.tool_mode.mode, req.classifier, name).decision
         return decision is tool_classes.Decision.HIDDEN
 
     def _asked_unheard(self, req: _Prepared, name: str) -> bool:
@@ -2904,7 +3021,7 @@ class GatewayService:
             return False
         if req.tool_mode is None or req.classifier is None:
             return True
-        decision = tool_classes.decide(req.tool_mode.mode, req.classifier.classify(name))
+        decision = tool_classes.permit(req.tool_mode.mode, req.classifier, name).decision
         return decision is not tool_classes.Decision.RUN
 
     def _offer_by_mode(self, req: _Prepared, egress: dict[str, Any]) -> dict[str, Any]:
@@ -2941,10 +3058,17 @@ class GatewayService:
         return out
 
     async def _governance_checks(self, auth: AuthContext) -> list[Any]:
-        """EE's checks and the tenant's tool rules; empty in a plain core install without rules."""
+        """EE's checks, the tenant's tool rules and the person's own; empty in a core install without rules.
+
+        Rules that cannot be read make every call that would run ask (``gov.UnreadableRulesCheck``, F7).
+        """
         checks: list[Any] = list(extension_registry.governance_checks)
-        rules = await gov.tool_rules.for_tenant(self.dao.session, auth.tenant_id)
-        if rules:
+        rules = await self._read_rules(
+            lambda: gov.tool_rules.for_tenant(self.dao.session, auth.tenant_id, auth.user_id),
+        )
+        if rules is None:
+            checks.append(gov.UnreadableRulesCheck())
+        elif rules:
             checks.append(gov.ToolRuleCheck(rules))
         return checks
 
@@ -2963,6 +3087,10 @@ class GatewayService:
         Uses the chat pipeline's mode/classification and governance checks. A
         user command must be explicitly in a published host contract; an empty
         contract is not authority for an arbitrary out-of-band command.
+
+        Returns the result and the verdict to record: the checks' verdict, or, for a call that runs only
+        because an admin's ``allow`` rule lifted the mode's question, that rule's record
+        (``gov.lifted_verdict``), as the chat paths keep it (F12). Its message names the rule.
         """
         if not agent.agent.published or name not in agent.agent.host_tools:
             return {
@@ -2985,14 +3113,19 @@ class GatewayService:
         )
         verdict = await gov.decide(req.checks, ctx)
         assert req.classifier is not None and req.tool_mode is not None  # noqa: S101
-        classified = req.classifier.classify(name)
-        decision = tool_classes.decide(req.tool_mode.mode, classified)
+        found = tool_classes.permit(req.tool_mode.mode, req.classifier, name)
+        classified, decision = found.tool, found.decision
         blocked = decision is tool_classes.Decision.HIDDEN or bool(
             verdict and verdict.blocked
         )
         asks = not blocked and (
             decision is tool_classes.Decision.ASK or verdict is not None
         )
+        lifted = found.lifted_by if verdict is None and not blocked and not asks else None
+        if lifted is not None:
+            allowed = f'Runs without asking: administrator rule "{lifted.pattern}" (allow).'
+        else:
+            allowed = "Allowed by current tool policy."
         return {
             "decision": "deny" if blocked else "ask" if asks else "run",
             "tool_class": classified.tool_class.value,
@@ -3004,10 +3137,10 @@ class GatewayService:
                 else (
                     tool_classes.reason(req.tool_mode.mode, decision, classified.approval, open_world=classified.open_world is True)
                     if blocked or asks
-                    else "Allowed by current tool policy."
+                    else allowed
                 )
             ),
-        }, verdict
+        }, verdict if verdict is not None else gov.lifted_verdict(lifted) if lifted is not None else None
 
     async def _check_input(
         self,
@@ -3072,7 +3205,9 @@ class GatewayService:
                 continue
             decision_id, _ = await gov.record(self.dao.session, ctx, verdict, text=None)
             req.client_tools.discard(name)
-            req.faden_leading.append(gov.tool_denied_event({}, name, verdict.decision.message, decision_id))
+            req.faden_leading.append(gov.tool_denied_event(
+                {}, name, verdict.decision.message, decision_id, decided_by=verdict.decision.decided_by,
+            ))
         if len(kept) == len(tools):
             return
         payload = {k: v for k, v in req.payload.items() if k != "tools"}
@@ -3106,14 +3241,40 @@ class GatewayService:
                 req, auth, request_id, gov.GovernanceStage.TOOL, tool_id=name, arguments=_tool_arguments(call),
             )
             verdict = await gov.decide(req.checks, ctx)
+            if verdict is None and not recheck:
+                await self._bypass_evidence(req, auth, call, name)
+                verdict = await self._note_lifted(req, ctx, name)  # asks when the allow's record failed
             if verdict is None:
-                if not recheck:
-                    await self._bypass_evidence(req, auth, call, name)
                 continue
             if await self._covered(req, auth, call, name, verdict, recheck=recheck):
                 continue
             found[call.get("id", "")] = (name, verdict)
         return found
+
+    async def _note_lifted(self, req: _Prepared, ctx: gov.GovernanceContext, name: str) -> gov.Verdict | None:
+        """Record a call that runs unasked only because an admin's ``allow`` rule lifted the question.
+
+        One decision record per such call, naming the rule (id and pattern): what let it run is on file
+        (F12). Nothing for a call the mode runs anyway. On a session of its own, as every record during a
+        stream.
+
+        ``None``: the call runs. When its record cannot be written, the mode's question comes back instead
+        (:func:`_unrecorded_lift`): the call asks, as the host-command check refuses then (ASVS 5.0 V16.3.4,
+        V16.5.3). No call runs unasked by an allow that the records do not name.
+        """
+        if req.tool_mode is None or req.classifier is None:
+            return None
+        rule = tool_classes.permit(req.tool_mode.mode, req.classifier, name).lifted_by
+        if rule is None:
+            return None
+        decision_id, _ = await gov.record_on_own_session(
+            self.dao.session.bind, ctx, gov.lifted_verdict(rule), text=None,
+        )
+        if decision_id is not None:
+            return None
+        logger.error("Request %s: the record of allow rule %s could not be written; %s asks", req.request_id,
+                     rule.id, name)
+        return _unrecorded_lift(req, name, rule)
 
     def _grant_call(self, req: _Prepared, call: dict[str, Any], name: str, side: str) -> grants.Call:
         """*call* as a grant is checked against it: its class, its author's ``approval``, place and level.
@@ -3249,6 +3410,7 @@ class GatewayService:
                     approval_id, call, name, verdict.decision.message, timeout,
                     tool_class=tool_class, rule=rule, open_world=self._open_world_of(req, name),
                     arguments=arguments, arguments_sha256=digest, index=_call_index(req, calls, call),
+                    decided_by=verdict.decision.decided_by,
                 ))
                 while await pending.answer(within=keepalive) is None and not pending.expired:
                     yield gov.KEEPALIVE
@@ -3351,7 +3513,9 @@ class GatewayService:
                 continue
             if verdict is None:
                 await self._bypass_evidence(req, auth, call, name, side="client")
-                continue
+                verdict = await self._note_lifted(req, ctx, name)  # asks when the allow's record failed
+                if verdict is None:
+                    continue
             if not unread and not _told_by_place(calls, call):
                 grant_id = await self._covered(req, auth, call, name, verdict, side="client")
                 if grant_id is not None:
@@ -3365,11 +3529,13 @@ class GatewayService:
                 )
             message = verdict.decision.message
             index = _call_index(req, calls, call)
+            decided_by = verdict.decision.decided_by
             events.append(
-                gov.tool_denied_event(call, name, message, decision_id, index=index) if verdict.blocked
+                gov.tool_denied_event(call, name, message, decision_id, index=index, decided_by=decided_by)
+                if verdict.blocked
                 else gov.client_approval_event(
                     call, name, message, decision_id, tool_class=self._class_of(req, name), rule=rule,
-                    open_world=self._open_world_of(req, name), index=index,
+                    open_world=self._open_world_of(req, name), index=index, decided_by=decided_by,
                 ),
             )
         return events
@@ -3435,7 +3601,8 @@ class GatewayService:
             )
             verdict = await gov.decide(req.checks, ctx) if req.checks else None
             if verdict is None:
-                if _arguments_unread(call):
+                # Held back too when the record of the allow that would let it run failed: it would ask.
+                if _arguments_unread(call) or await self._note_lifted(req, ctx, name) is not None:
                     withheld.add(place)
                 continue
             withheld.add(place)
@@ -3566,7 +3733,9 @@ class GatewayService:
         decision_id = None
         if verdict.blocked or answer is None or changed:
             decision_id, _ = await gov.record_on_own_session(self.dao.session.bind, ctx, verdict, text=None)
-        event = gov.tool_denied_event(call, name, message, decision_id, index=index)
+        event = gov.tool_denied_event(
+            call, name, message, decision_id, index=index, decided_by=verdict.decision.decided_by,
+        )
         if req.faden_events:
             req.faden_pending.append(event)
         return gov.denied_result(name, message, unchecked=verdict.decision.category == gov.UNAVAILABLE)
@@ -3989,10 +4158,69 @@ class GatewayService:
         return chat_search.ChatSearch(earlier).run(arguments)
 
     async def _release(self, req: _Prepared) -> None:
-        """Give the request's model slot back, once."""
+        """Give the request's model slot back, once, and stop taking it back if that still waits."""
+        if req.retake is not None and not req.retake.done():
+            # Its own clean-up, shielded, leaves the queues and gives back a slot it took as it was stopped.
+            req.retake.cancel()
         if req.decision is not None and not req.released:
             req.released = True
             await self.router.release(req.decision)
+
+    async def _set_slot_aside(self, req: _Prepared) -> bool:
+        """Give the request's model slot back while it waits on a person; whether it held one."""
+        held = req.decision is not None and not req.released
+        try:
+            await self._release(req)
+        except Exception:
+            # Redis failing here: the slot is no longer renewed and runs out by itself; the answer goes on.
+            logger.warning("Giving the model slot back during an approval failed", exc_info=True)
+        return held
+
+    async def _take_slot_back(self, req: _Prepared, person: str | None) -> AsyncIterator[bytes]:
+        """Take the slot set aside back on the same instance, waiting in turn as a new request would.
+
+        ``RouterService.lease_again`` waits with the request's own lease id and *person*'s turn, so it does
+        not go before requests that wait for the model. Keep-alives go out while it waits. Should no slot come
+        free within ``capacity_wait_sec``, the answer goes on without one rather than failing after the
+        person's answer; the log says so.
+        """
+        decision = req.decision
+        if decision is None:
+            return
+
+        async def take_back() -> bool:
+            try:
+                taken = await self.router.lease_again(decision, person=person)
+            except Exception:
+                # Redis failing here: the answer goes on, as when no slot comes free.
+                logger.warning("Taking the model slot back after an approval failed", exc_info=True)
+                return False
+            if not taken:
+                return False
+            # No await in between: a request that ends from here on gives the slot back (``_release``).
+            req.released = False
+            return True
+
+        retake = req.retake = asyncio.ensure_future(take_back())
+        every = max(settings.governance_approval_keepalive_s, 0.1)
+        try:
+            while not retake.done():
+                done, _ = await asyncio.wait({retake}, timeout=every)
+                if not done:
+                    yield gov.KEEPALIVE
+        finally:
+            if not retake.done():
+                # The client left meanwhile. The wait's own clean-up, shielded, leaves the queues and the
+                # person's set and gives back a slot taken as it was cancelled (``RouterService``).
+                retake.cancel()
+                retake.add_done_callback(lambda t: t.cancelled() or t.exception())
+        if retake.cancelled():  # stopped by the request's end (``_release``)
+            return
+        if not retake.result():
+            logger.warning(
+                "No slot came free on %s within %s s after an approval; the answer goes on uncounted",
+                decision.candidate.instance_id, settings.capacity_wait_sec,
+            )
 
     async def _session_pii_override(self, session_id: str | None, auth: AuthContext) -> Any | None:
         """The PII settings a user chose for this chat session, if any."""
@@ -4893,6 +5121,7 @@ class GatewayService:
                 payload={**result.payload, "usage": used},
                 headers=result.headers,
             )
+        req.later_rounds.clear()  # the answer carries them from here
         return result
 
     async def _stream_tool_rounds(
@@ -4999,10 +5228,19 @@ class GatewayService:
                 if not any(_tool_name(c) in req.client_tools for c in calls.calls()):
                     await self._read_tool_policy(req, auth)
                     screened = await self._screen_calls(req, calls.calls(), auth=auth, request_id=request_id)
+                    aside = False
                     async for asking in self._ask_approvals(
                         req, calls.calls(), screened, answered, auth=auth, request_id=request_id,
                     ):
+                        if not aside:
+                            # A person decides now, for up to governance_approval_timeout_s a question: the
+                            # model is not in use meanwhile, so its slot goes to other requests (lease.py).
+                            aside = await self._set_slot_aside(req)
                         yield asking
+                    if aside:
+                        person = person_of(auth.tenant_id, auth.user_id)
+                        async for waiting in self._take_slot_back(req, person):
+                            yield waiting
                     if answered:
                         changed = await self._recheck_after_wait(
                             req, calls.calls(), screened, answered, auth=auth, request_id=request_id,
@@ -5129,11 +5367,13 @@ class GatewayService:
         call = req.steps.start(
             "model.call", parent=req.tools_step or STEP_ROOT, attrs={"round": req.tool_iterations + 1},
         )
+        req.later_rounds.append((payload, None))
         adapter_result = await self.adapter.completion(
             **_candidate_adapter_kwargs(req.decision.candidate), payload=req.tool_names.out(payload),
             stream=False, cache_salt=req.cache_salt,
         )
         assert isinstance(adapter_result, CompletionResult)  # noqa: S101
+        req.later_rounds[-1] = (payload, adapter_result.payload)
         req.tool_names.answer_back(adapter_result.payload)
         req.steps.end(
             call, "error" if adapter_result.status_code >= 400 else "ok",
@@ -5935,15 +6175,19 @@ def _input_of(payload: dict[str, Any]) -> Any:
 
 
 def _answer_text(payload: Any) -> str:
-    """A whole answer's text, for an estimate of its tokens when the model reported none."""
+    """A whole answer's text and tool calls, for an estimate of its tokens when the model reported none."""
     choices = (payload or {}).get("choices") if isinstance(payload, dict) else None
     texts: list[str] = []
     for choice in choices or []:
-        content = (choice.get("message") or {}).get("content") if isinstance(choice, dict) else None
+        message = (choice.get("message") or {}) if isinstance(choice, dict) else {}
+        content = message.get("content")
         if isinstance(content, str):
             texts.append(content)
         elif isinstance(content, list):
             texts.extend(str(p.get("text", "")) for p in content if isinstance(p, dict))
+        for call in message.get("tool_calls") or []:
+            function = (call.get("function") or {}) if isinstance(call, dict) else {}
+            texts.extend(str(function.get(part) or "") for part in ("name", "arguments"))
     return "".join(texts)
 
 
@@ -5953,13 +6197,55 @@ def _metered(
     """The usage the log keeps for a request, and where it comes from (``usage_source``).
 
     What the provider reported; for an answer the model gave without counts, the gateway's estimate
-    (four characters to a token); nothing for a request that was refused or did not reach a model.
+    (four characters to a token); nothing for a request that was refused or did not reach a model. A
+    request whose client left (``CLIENT_CLOSED``) is booked too: what the model was sent, and a stream's
+    answer as far as it went (a whole answer's rounds: ``_left_usage``).
     """
     if usage.reported:
         return usage, "provider"
-    if reached and status_code < 400:
+    if reached and (status_code < 400 or status_code == CLIENT_CLOSED):
         return estimated_usage(input_obj, answer), "estimated"
     return usage, None
+
+
+def _whole_metered(
+    req: _Prepared, usage: Usage, *, status_code: int, input_obj: Any, answer: dict[str, Any] | None,
+    picture: bool,
+) -> tuple[Usage, str | None]:
+    """The usage a whole answer's row keeps (:func:`_metered`); for a client that left, every round's."""
+    if status_code == CLIENT_CLOSED and not usage.reported and req.decision is not None and not picture:
+        return _left_usage(input_obj, answer, req.later_rounds)
+    return _metered(
+        usage, reached=req.decision is not None, status_code=status_code, input_obj=input_obj,
+        answer=_answer_text(answer) if answer is not None and not picture else None,
+    )
+
+
+def _left_usage(
+    first_input: Any, first_answer: dict[str, Any] | None,
+    later: list[tuple[dict[str, Any], dict[str, Any] | None]],
+) -> tuple[Usage, str]:
+    """What a whole answer whose client left is booked on: each round the model was sent, its tool loop's too.
+
+    A round's own counts where it reported them; else the gateway's estimate of what it was sent, and of its
+    answer once back, tool calls included. Only the rounds' own counts are ``provider``. Each round was
+    processed, so each counts, as when the answer is whole (ASVS 5.0 V2.4.1).
+    """
+    total: dict[str, Any] = {}
+    estimated = False
+    rounds = [(first_input, first_answer), *((_input_of(sent), back) for sent, back in later)]
+    for input_obj, answer in rounds:
+        counted = usage_from_payload(answer) if answer is not None else NO_USAGE
+        if counted.reported:
+            _add_usage(total, answer["usage"])  # type: ignore[index]
+            continue
+        guess = estimated_usage(input_obj, _answer_text(answer) if answer is not None else None)
+        _add_usage(total, {
+            "prompt_tokens": guess.prompt_tokens, "completion_tokens": guess.completion_tokens,
+            "total_tokens": guess.total_tokens,
+        })
+        estimated = True
+    return usage_from_payload({"usage": total}), "estimated" if estimated else "provider"
 
 
 def _usage_fields(usage: Usage, source: str | None) -> dict[str, Any]:

@@ -80,6 +80,26 @@ async def test_a_burst_waits_for_a_slot_instead_of_being_refused(fake_redis_pool
 
 
 @pytest.mark.anyio
+async def test_requests_that_share_a_request_id_each_take_a_slot(fake_redis_pool: ConnectionPool) -> None:
+    """The client chooses its ``x-request-id``, and several requests may carry the same one (ASVS 5.0 V2.4.1).
+
+    The slot was keyed on it: such requests counted as one, and the first to end freed it for all.
+    """
+    cache = RedisCache(fake_redis_pool)
+    lease = LeaseManager(cache, ttl_sec=30)
+    router = RouterService(dao=None, cache=cache, lease_manager=lease, capacity_wait_sec=0)  # type: ignore[arg-type]
+    candidate = _candidate(max_concurrency=2)
+    first = await router.pick_and_lease(candidates=[candidate], request_id="same")
+    second = await router.pick_and_lease(candidates=[candidate], request_id="same")
+    with pytest.raises(GatewayError):
+        await router.pick_and_lease(candidates=[candidate], request_id="same")
+    await router.release(first)
+    assert await lease.in_flight(candidate.instance_id) == 1, "the first to end frees its own slot only"
+    await router.release(second)
+    assert await lease.in_flight(candidate.instance_id) == 0
+
+
+@pytest.mark.anyio
 async def test_it_is_refused_only_after_the_wait(fake_redis_pool: ConnectionPool) -> None:
     cache = RedisCache(fake_redis_pool)
     router = RouterService(dao=None, cache=cache, lease_manager=LeaseManager(cache, ttl_sec=30), capacity_wait_sec=0.4)  # type: ignore[arg-type]

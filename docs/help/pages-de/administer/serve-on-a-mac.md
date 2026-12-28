@@ -14,6 +14,8 @@ nutzen darf und was ein Mac nicht kann.
 - Er hat genug Speicher für das Modell. Ein Mac gibt der Engine des Modells etwa vier Fünftel seines Speichers
   (der Rest bleibt macOS), abzüglich einer Reserve: 3 GiB bei 36 GiB, 4 GiB bei 64 GiB, 6 GiB bei 128 GiB.
   Ein Mac braucht mindestens 24 GB Speicher, um ein Modell bereitzustellen.
+- Läuft auch der Fadenstack-Server auf diesem Mac, erreicht ein Einbruch in den Server das Modell und umgekehrt.
+  Läuft der Server auf einer zweiten Maschine, braucht jede Seite einen eigenen Einbruch.
 
 ## Den Mac einrichten
 
@@ -148,7 +150,8 @@ die interne SSD.
   Agent nicht erlaubt ist, und gibt den genauen Befehl aus, den ein Administrator einmal ausführt. Ein neuer Build des
   Agenten hat einen neuen Pfad und braucht den Befehl womöglich erneut.
 - **Ports:** Erlauben Sie die Modell-Ports **8100-8999** vom Server aus und **9468** für Metriken. Metriken sind
-  unverschlüsseltes HTTP ohne Anmeldung, wie unter Linux; machen Sie 9468 daher nur aus dem Netz des Servers erreichbar.
+  unverschlüsseltes HTTP; machen Sie 9468 daher nur aus dem Netz des Servers erreichbar. Ab Agent-Version 0.3.1 verlangt
+  der Port das Token des Servers; davor antwortet er ohne Anmeldung, wie unter Linux.
 
 Beispiel für einen Mac, den der Server unter `192.0.2.10` erreicht:
 

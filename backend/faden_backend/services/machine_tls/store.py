@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.models.machine_tls import MachineCA, MachineCertificate, MachineTlsClient
 from faden_backend.services.machine_tls import authority as auth
+from faden_backend.settings import settings
 
 log = logging.getLogger(__name__)
 
@@ -222,12 +223,20 @@ async def rotate(session: AsyncSession, master_key: str, now: datetime | None = 
     return issuer
 
 
-def machine_names(host: str | None) -> list[str]:
-    """What a machine's certificate names: the address the backend reaches it by."""
+def machine_names(host: str | None, *, this_host: bool = False) -> list[str]:
+    """What a machine's certificate names: the address the backend reaches it by.
+
+    The machine this server runs on (*this_host*, see ``nodes.this_host``) has
+    two: its loopback address, which its agent checks its own proxy by, and the
+    name containers dial it by.
+    """
     value = (host or "").strip()
     if value.startswith("host="):
         value = value[len("host="):].strip()
-    return [value] if value else []
+    if not value:
+        return []
+    dialled = settings.this_host_address if this_host else ""
+    return [value, dialled] if dialled and dialled != value else [value]
 
 
 @dataclass(frozen=True)
@@ -248,11 +257,12 @@ async def issue_for_node(
     node_id: uuid.UUID,
     host: str | None,
     csr_pem: str,
+    this_host: bool = False,
     now: datetime | None = None,
 ) -> Issued:
     """Sign a machine's request for its model-TLS proxy. The caller commits."""
     now = _now(now)
-    names = machine_names(host)
+    names = machine_names(host, this_host=this_host)
     issuer, _ = await _ensure_issuer(session, master_key, now)
     last = await session.get(MachineCertificate, node_id)
     if (

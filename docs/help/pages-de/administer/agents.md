@@ -73,10 +73,12 @@ Die Seite des Agenten öffnet sich. Sein Status in der Liste ist **Entwurf**, **
 
 ??? info "Mehr zu lokalen MCP-Servern"
     **Lokale MCP-Server**: **Nicht erlaubt** (die Voreinstellung) beschränkt den Agenten auf die Tools des Servers
-    und die Tools der Anwendung, die seine Version unter **Host-Tools** nennt; eine Version, die keine nennt, hält
-    nichts zurück, doch dann ist jedes Tool der Anwendung nicht eingestuft und fragt jedes Mal zuerst. **Erlaubt**
-    lässt ihn MCP-Server auf dem Computer der Person einbinden; deren Tools sind nicht
-    eingestuft und fragen deshalb immer zuerst. Personen im **Entwicklermodus** (siehe
+    und die Tools der Anwendung, die seine Version unter **Host-Tools** nennt. Eine Version, die keine nennt, hält
+    nichts zurück, doch dann ist jedes Tool der Anwendung nicht eingestuft. **Erlaubt** lässt ihn MCP-Server auf
+    dem Computer der Person einbinden, und auch deren Tools sind nicht eingestuft. Außerhalb von
+    [Bypass](policies.md#bypass) fragt ein nicht eingestuftes Tool vor jedem Aufruf, und **Nur lesen** bietet es
+    nicht an.
+    Personen im **Entwicklermodus** (siehe
     [Benutzer, Gruppen und Rollen](users.md#developer-mode)) dürfen sie in jedem Fall einbinden.
 
     **Erweitert** → **Unverschlüsseltes HTTP im lokalen Netz erlauben** ist in der Voreinstellung aus. Ohne diese
@@ -251,10 +253,10 @@ Jedes Tool, das eine Anwendung mitbringt, hat eine Klasse, die die Version des A
 
 | Klasse | In den Tool-Modi |
 |---|---|
-| **Lesen** | Läuft in jedem Tool-Modus außer **Aus**. |
-| **Schreiben** | Fragt im Modus **Fragen** zuerst nach und läuft im Modus **Automatisch**. |
-| **Zerstörend** | Fragt immer nach. |
-| **Nicht eingestuft** | Fragt immer nach. |
+| **Lesen** | Läuft in jedem Tool-Modus außer **Aus**. Eines, das nach außen wirkt, fragt unterhalb von **Automatisch** nach, außer eine Erlaubnis deckt es ab oder die Version stellt es auf **Nie nachfragen**. |
+| **Schreiben** | Fragt im Modus **Fragen** zuerst nach, außer eine Erlaubnis deckt es ab oder die Version stellt es auf **Nie nachfragen**, und läuft im Modus **Automatisch**. |
+| **Zerstörend** | Fragt in den Modi **Fragen** und **Automatisch** nach, läuft in **[Bypass](policies.md#bypass)** und wird in **Aus** und **Nur lesen** nicht angeboten. |
+| **Nicht eingestuft** | Fragt in den Modi **Fragen** und **Automatisch** nach, läuft in **[Bypass](policies.md#bypass)** und wird in **Aus** und **Nur lesen** nicht angeboten. |
 
 Benutzer wählen den Tool-Modus im Bereich des Agenten, pro Unterhaltung. Unter **Freigabestufen** legt die Version
 fest, wo jede Unterhaltung beginnt (**Beginnt in**, **Fragen**, solange Sie nichts ändern) und welchen Modus Benutzer

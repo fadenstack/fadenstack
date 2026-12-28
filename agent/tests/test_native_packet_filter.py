@@ -69,12 +69,27 @@ def test_a_missing_status_is_not_active(status: Status) -> None:
     assert "no status" in status.why()
 
 
-@pytest.mark.parametrize(("age", "active"), [(0, True), (14, True), (15, True), (16, False), (3600, False)])
-def test_a_status_older_than_fifteen_seconds_is_stale(status: Status, age: int, active: bool) -> None:
+@pytest.mark.parametrize(("age", "active"), [(0, True), (29, True), (30, True), (31, False), (3600, False)])
+def test_a_status_older_than_thirty_seconds_is_late(status: Status, age: int, active: bool) -> None:
     status.write(checked=int(status.clock) - age)
     assert (status.why() is None) is active
     if not active:
         assert f"{age} s old" in status.why()
+        assert isinstance(status.why(), packet_filter.Late)
+
+
+@pytest.mark.parametrize("changes", [
+    {"enabled": 0}, {"rules_match": 0}, {"anchor_sha": "0" * 64}, {"checked": None}, {"checked": "soon"},
+])
+def test_an_old_status_that_says_more_than_its_age_is_not_only_late(status: Status, changes: dict) -> None:
+    status.write(**{"checked": int(status.clock) - 3600, **changes})
+    assert status.why() is not None and not isinstance(status.why(), packet_filter.Late)
+
+
+def test_an_old_status_that_others_can_write_is_not_only_late(status: Status) -> None:
+    status.write(checked=int(status.clock) - 3600)
+    status.path.chmod(0o666)
+    assert "can be written by others" in status.why() and not isinstance(status.why(), packet_filter.Late)
 
 
 @pytest.mark.parametrize(("ahead", "active"), [(4, True), (5, True), (6, False), (600, False)])
@@ -84,7 +99,7 @@ def test_a_status_dated_in_the_future_by_more_than_five_seconds_is_not_active(
     status.write(checked=int(status.clock) + ahead)
     assert (status.why() is None) is active
     if not active:
-        assert "future" in status.why()
+        assert "future" in status.why() and isinstance(status.why(), packet_filter.Late)
 
 
 def test_a_status_that_others_can_write_is_not_active(status: Status) -> None:
@@ -157,7 +172,8 @@ def test_an_unreadable_status_is_not_active_and_never_raises(status: Status) -> 
 def test_the_manager_reads_the_real_places_by_default() -> None:
     assert str(packet_filter.STATUS_PATH) == "/var/db/fadenstack/pf.status"
     assert str(packet_filter.EXPECTED_PATH) == "/Library/Fadenstack/pf/expected.rules"
-    assert packet_filter.MAX_AGE_S == 15 and packet_filter.MAX_FUTURE_S == 5
+    assert packet_filter.MAX_AGE_S == 30 and packet_filter.MAX_FUTURE_S == 5
+    assert packet_filter.LATE_STOP_S == 60 and packet_filter.LATE_START_S == 30
 
 
 def test_the_status_line_says_active_with_its_age_or_not_active_with_the_reason(monkeypatch: pytest.MonkeyPatch) -> None:

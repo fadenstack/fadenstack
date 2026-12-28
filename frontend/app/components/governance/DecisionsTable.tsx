@@ -19,7 +19,16 @@ import { usePrincipalNames } from "~/lib/usePrincipalNames";
 
 const STAGES: DecisionStage[] = ["input", "output", "tool"];
 /** The outcomes the gateway records (docs/help/pages/administer/policies.md). */
-const OUTCOMES = ["prompt_blocked", "response_blocked", "block", "approval_required", "approved", "rejected", "expired"];
+const OUTCOMES = [
+  "prompt_blocked",
+  "response_blocked",
+  "block",
+  "approval_required",
+  "approved",
+  "rejected",
+  "expired",
+  "allowed",
+];
 
 const OUTCOME_COLOR: Record<string, ChipProps["color"]> = {
   prompt_blocked: "error",
@@ -29,6 +38,8 @@ const OUTCOME_COLOR: Record<string, ChipProps["color"]> = {
   approved: "success",
   rejected: "warning",
   expired: "default",
+  /** Ran without asking: an administrator's allow rule lifted the tool mode's question. */
+  allowed: "info",
 };
 
 export function DecisionsTable() {

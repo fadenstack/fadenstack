@@ -955,36 +955,45 @@ USAGE_CLOSE_INTERVAL_SEC = 600
 
 
 async def _usage_close_loop(app: FastAPI) -> None:
-    """Every ten minutes: freeze the usage days whose rollups are final, a batch at a time, one worker.
-
-    Then audit the apps' plain-http switches (``_audit_plain_http``).
-    """
+    """Every ten minutes, one worker: a turn of :func:`_usage_close_turn`."""
     import random  # noqa: PLC0415
+
+    await asyncio.sleep(60 + random.uniform(0, 120))  # noqa: S311
+    while True:
+        await asyncio.sleep(await _usage_close_turn(app))
+
+
+async def _usage_close_turn(app: FastAPI) -> int:
+    """Freeze the usage days whose rollups are final, a batch at a time; the seconds to the next turn.
+
+    Then audit the apps' plain-http switches (``_audit_plain_http``) and, once after the upgrade, the allow
+    rules it switched off (``_audit_legacy_allows``). The latter runs whether the usage steps worked or not.
+    """
     from datetime import UTC, datetime  # noqa: PLC0415
 
     from faden_backend.services.usage import closed  # noqa: PLC0415
     from faden_backend.services.usage import config as usage_config  # noqa: PLC0415
 
-    await asyncio.sleep(60 + random.uniform(0, 120))  # noqa: S311
-    while True:
-        pause = USAGE_CLOSE_INTERVAL_SEC
-        try:
-            gateway_factory = getattr(app.state, "llm_graph_trace_session_factory", None)
-            if gateway_factory is not None:
-                async with app.state.db_session_factory() as session, gateway_factory() as gw:
-                    config = await usage_config.read(session)
-                    frozen = await closed.run_pass(session, gw, config, datetime.now(UTC))
-                    await session.commit()
-                    if len(frozen) == closed.BATCH:
-                        pause = 5  # more to catch up on
-                    if frozen:
-                        log.info("Usage days closed: %s to %s", frozen[0], frozen[-1])
-                    await _audit_plain_http(session, gw)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            log.exception("Closing usage days failed.")
-        await asyncio.sleep(pause)
+    pause = USAGE_CLOSE_INTERVAL_SEC
+    gateway_factory = getattr(app.state, "llm_graph_trace_session_factory", None)
+    if gateway_factory is None:
+        return pause
+    try:
+        async with app.state.db_session_factory() as session, gateway_factory() as gw:
+            config = await usage_config.read(session)
+            frozen = await closed.run_pass(session, gw, config, datetime.now(UTC))
+            await session.commit()
+            if len(frozen) == closed.BATCH:
+                pause = 5  # more to catch up on
+            if frozen:
+                log.info("Usage days closed: %s to %s", frozen[0], frozen[-1])
+            await _audit_plain_http(session, gw)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("Closing usage days failed.")
+    await _audit_legacy_allows(app, gateway_factory)
+    return pause
 
 
 async def _audit_plain_http(session: Any, gw: Any) -> None:
@@ -1005,6 +1014,24 @@ async def _audit_plain_http(session: Any, gw: Any) -> None:
     except Exception:
         log.exception("Auditing plain-http events failed.")
         await session.rollback()
+
+
+async def _audit_legacy_allows(app: FastAPI, gateway_factory: Any) -> None:
+    """The allow rules the upgrade to 0.7.5 switched off, to the audit log once each (``legacy_allow_audit``).
+
+    On sessions of its own, apart from the usage steps: when they fail on every turn, the entries are still
+    written. A failure here is logged and tried again on the next turn.
+    """
+    from faden_backend.services import legacy_allow_audit  # noqa: PLC0415
+
+    try:
+        async with app.state.db_session_factory() as session, gateway_factory() as gw:
+            await legacy_allow_audit.audit_pass(session, gw)
+            await session.commit()
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("Auditing the allow rules the upgrade switched off failed.")
 
 
 def _start_usage_close(app: FastAPI) -> None:

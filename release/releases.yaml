@@ -25,6 +25,60 @@
 series: []
 
 releases:
+  - version: 0.7.4.1
+    channel: stable
+    date: ""
+    severity: security
+    summary: >-
+      Security update: 0.7.4.1 fixes ten flaws. Upgrade first, then re-run each machine's install line. If a local MCP
+      server's command line or address held a key or token, change it. Details:
+      https://fadenstack.com/security/notices/
+    highlights:
+      - "If the gateway could not read the console's database at its start, it keeps trying. Until it can, a tenant without its own PII policy gets `503` (`pii_settings_unavailable`) for cloud models. Local models still answer."
+      - "Apps in the pages of websites you allow, such as your own Nextcloud, can now sign in and use their agents. Set the list in **Settings** › **General** › **Allowed app websites** or with `faden app-origins`. https://help.fadenstack.com/operate/apps/#allowed-app-websites"
+      - "For HTTPS with a private certificate authority, the new console page **Access control** › **Server certificate** offers its `ca.crt` with install steps."
+      - "Fixed: A model download that was stopped and started again no longer keeps the deployment on \"Downloading ... to the Fadenstack server\". Before, it started a new download every 20 seconds."
+      - "Fixed: On Linux, the console's \"Add a machine\" line run with `sudo` no longer disconnects a machine after a first install or an agent update. It now updates an agent where it runs."
+      - "Fixed: A first deploy no longer stalls while Langfuse's database is set up. Before, the deploy could stop with error P3009. To recover an install that stopped this way: https://help.fadenstack.com/operate/upgrading/#langfuse-stops-with-p3009"
+      - "Fixed: After `faden deploy --tls generate`, `--tls own` or `--tls off` on a running install, the proxy serves the new certificate, or plain HTTP, at once. Before, it kept the old one until it restarted."
+      - "Fixed: The 0.7.4 Help wrongly said that deleting a cluster and creating it again replaces its token. All clusters on a control plane share one token. If it leaked, follow the new steps: https://help.fadenstack.com/operate/rotating-keys/"
+      - "Fixed: The Help now names the GPL and LGPL parts of earlier `faden` and `faden-agent` binaries."
+      - "Known limit: One user's many parallel chats to a model can still keep other users out of it. They get `503` (`no_capacity`) after 30 seconds by default. To help, raise the model's concurrency limit or add replicas."
+      - "Known limit: The [limitations of 0.7.4](https://github.com/fadenstack/fadenstack/releases/tag/v0.7.4) still apply, except the one on unmasked PII requests."
+    fixes:
+      - id: ""
+        severity: medium
+        summary: "Viewers and operators could read the audit log's own lines on the **Logs** page. Those lines hold e-mail and IP addresses. Now they need `audit:read`, also in a live tail. The flaw affects 0.5.0 to 0.7.4 and is rated medium (4.3 of 10)."
+      - id: ""
+        severity: medium
+        summary: "In the Agent Activity tab, others' events kept their device id, which could identify them. Another person's MCP server showed its full command line and address. If a local MCP server's command line or address held a key or token, change it. The flaw affects 0.7.1 to 0.7.4 and is rated medium (4.3 of 10)."
+      - id: ""
+        severity: medium
+        summary: "On a new installation with the PII module on from the first start, requests to cloud models could go out unmasked until the gateway restarted. Upgrades were not affected. This fixes the known limitation listed in 0.7.4. The flaw affects 0.4.2 to 0.7.4 and is rated medium. https://help.fadenstack.com/operate/installing/#optional-modules"
+      - id: ""
+        severity: medium
+        summary: "An agent client that does not read the gateway's events (X-Faden-Events) is offered only its own tools that the chat's tool mode runs without asking. The Fadenstack SDKs read the events, so the tool mode already applied to them. For every agent client, a call of a tool it did not offer is refused. A call whose arguments are not a JSON object is asked about, and no grant or Bypass answers it. A client without events is handed neither. In the Fadenstack SDK apps, a refused call now ends the turn with a notice (outcome `tool_denied`), not `completed`. The flaw affects 0.4.2 to 0.7.4 and is rated medium (4.3 of 10)."
+      - id: ""
+        severity: medium
+        summary: "With the text watermark on and models on a Ray cluster, the watermark key was stored in cluster descriptions. Every console role could read it there. It is no longer stored or shown, and the update removes it from stored rows. The flaw affects 0.5.0 to 0.7.4 and is rated medium (6.5 of 10)."
+      - id: ""
+        severity: medium
+        summary: "On every system, the `faden` CLI skipped the certificate check for a console on the same computer. From 0.4.4 on Linux, `faden deploy --local-node` also fetched the node's install script without it. Now every HTTPS call checks the certificate. The flaw affects the `faden` CLI 0.4.2 to 0.7.4 and is rated medium (6.7 of 10)."
+      - id: ""
+        severity: medium
+        summary: "One signed-in user who sent many chat requests to a busy model could make the gateway refuse other users' requests (error 503). This lasted as long as they kept sending. No data was exposed. The flaw affects 0.7.0 to 0.7.4 and is rated medium."
+      - id: ""
+        severity: high
+        summary: "Code in the Ray runtime could put links or device files in its log folder. Through a link, the node agent sent any file it could read into the server's logs, readable by anyone who can see them. Opening a device file could restart a machine with an unused hardware watchdog. Now the agent opens only regular files there. Affected: node agent 0.2.7 to 0.3.0 (Fadenstack 0.4.2 to 0.7.4). Rated high (7.5 of 10)."
+      - id: ""
+        severity: low
+        summary: "Brotli in the backend, gateway and provenance images is now 1.2.1, which fixes CVE-2026-111497. The backend image 0.7.2 to 0.7.4 and the gateway and provenance images 0.7.3 and 0.7.4 are affected. Older ones were not checked. Rated low for these images."
+      - id: ""
+        severity: medium
+        summary: "`faden restore` puts a decrypted copy of an encrypted backup, with all keys and database dumps, in a `.opened` folder inside it. A closed terminal or a plain kill left it behind. On Linux and macOS, only its owner can read it, but a network share, USB disk or synced folder may not keep that. Now, on Linux and macOS, both remove the copy before the command ends. To delete a leftover copy, run `faden restore <backup folder> --verify-only`. Affected: the `faden` CLI 0.5.0 to 0.7.4. Rated medium (5.3 of 10)."
+    upgrade_from: 0.4.0
+    components:
+      agent: 0.3.2
   - version: 0.7.4
     channel: stable
     date: ""

@@ -30,7 +30,7 @@ from faden_backend.db.models.inference import (
 from faden_backend.db.models.llm import LLMModel, ModelSource, ModelStatus
 from faden_backend.db.models.node_control import InfraNode
 from faden_backend.services.inference import membership
-from faden_backend.services.inference.membership import MembershipError, copies_on, plan_drain
+from faden_backend.services.inference.membership import MembershipError, copies_on, lower_first, plan_drain
 
 HEAD, WORKER, THIRD = "h" * 56, "w" * 56, "t" * 56
 
@@ -150,6 +150,50 @@ def test_copies_on_lists_the_gpu_copies_still_holding_the_machine() -> None:
     assert [r["app"] for r in copies_on(placement, WORKER)] == ["faden-b"]
 
 
+def _stuck(*names_by_app: tuple[str, str]) -> list[dict[str, Any]]:
+    return [{"app": app, "actor_name": name, "moves": False} for app, name in names_by_app]
+
+
+def test_a_model_whose_other_copies_run_on_the_head_is_lowered_before_the_drain() -> None:
+    # Serve 2.58 stops copies off the head first: with the head and the
+    # draining machine only, the copy it stops is the one here.
+    placement = {"replicas": [_copy("faden-a", [(WORKER, 0.5)], name="a-w"), _copy("faden-a", [(HEAD, 0.5)], name="a-h"),
+                              _copy("faden-b", [(WORKER, 1.0)], name="b-w")]}
+    stuck = _stuck(("faden-a", "a-w"), ("faden-b", "b-w"))
+    assert lower_first(placement, WORKER, HEAD, stuck) == stuck
+
+
+@pytest.mark.parametrize(
+    ("why", "replicas", "stuck"),
+    [
+        ("a copy on a third machine Serve could stop instead",
+         [_copy("faden-a", [(WORKER, 0.5)], name="a-w"), _copy("faden-a", [(THIRD, 0.5)], name="a-t")],
+         [("faden-a", "a-w")]),
+        ("a copy here that moves, which Serve could stop instead",
+         [_copy("faden-a", [(WORKER, 0.3)], name="a-1"), _copy("faden-a", [(WORKER, 0.3)], name="a-2")],
+         [("faden-a", "a-2")]),
+        ("a copy that does not run yet, which Serve stops first",
+         [_copy("faden-a", [(WORKER, 0.5)], name="a-w"), {**_copy("faden-a", [(HEAD, 0.5)], name="a-h"), "state": "STARTING"}],
+         [("faden-a", "a-w")]),
+        ("a copy restarted since the plan",
+         [_copy("faden-a", [(WORKER, 0.5)], name="a-new")],
+         [("faden-a", "a-w")]),
+        ("a copy Serve reports on no machine",
+         [{**_copy("faden-a", [(WORKER, 0.5)], name="a-w"), "node_id": None}],
+         [("faden-a", "a-w")]),
+    ],
+)
+def test_a_model_serve_could_stop_the_wrong_copy_of_is_lowered_after_the_drain(
+    why: str, replicas: list[dict[str, Any]], stuck: list[tuple[str, str]],
+) -> None:
+    assert lower_first({"replicas": replicas}, WORKER, HEAD, _stuck(*stuck)) == [], why
+
+
+def test_nothing_is_lowered_first_without_the_head_in_ray() -> None:
+    placement = {"replicas": [_copy("faden-a", [(WORKER, 0.5)], name="a-w")]}
+    assert lower_first(placement, WORKER, None, _stuck(("faden-a", "a-w"))) == []
+
+
 # --------------------------------------------------------------------------
 # The flows
 # --------------------------------------------------------------------------
@@ -198,6 +242,13 @@ async def _drain(session: AsyncSession, env: InferenceEnvironment, node: InfraNo
 
 def _placement(*replicas: dict[str, Any], head_free: float = 0.6) -> dict[str, Any]:
     return {"nodes": [_node(HEAD, head_free, ip="10.100.0.2"), _node(WORKER, 0.0, ip="10.100.0.1")],
+            "replicas": list(replicas), "serve_running": True, "drain_patch_active": True}
+
+
+def _three(*replicas: dict[str, Any]) -> dict[str, Any]:
+    """A head, the machine to drain and a third machine, none with room."""
+    return {"nodes": [_node(HEAD, 0.0, ip="10.100.0.2"), _node(WORKER, 0.0, ip="10.100.0.1"),
+                      _node(THIRD, 0.0, ip="10.100.0.3")],
             "replicas": list(replicas), "serve_running": True, "drain_patch_active": True}
 
 
@@ -366,8 +417,12 @@ async def test_a_model_with_a_copy_that_cannot_move_runs_one_copy_fewer(
     await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
     manager = _Manager()
 
+    start = len(fake.calls)
     await membership.advance(dbsession, None, env, manager=manager, ctx={})
-    assert fake.calls.index(("scale", (app, 1))) < fake.calls.index(("stop", ("big-w",)))
+    # Lowered before Ray drains the machine: Serve never sees a drain with the
+    # higher count, so it starts no replacement.
+    assert fake.calls[start:] == [("placement", env.head_node_id), ("scale", (app, 1)), ("drain", worker.id),
+                                  ("placement", env.head_node_id), ("stop", ("big-w",))]
     assert big.spec_json["scale"]["replicas"] == 1 and big.generation == 5
     entry = await _drain(dbsession, env, worker)
     assert entry["state"] == "drained"
@@ -379,6 +434,81 @@ async def test_a_model_with_a_copy_that_cannot_move_runs_one_copy_fewer(
     assert manager.calls == [("rejoin", worker.id)]
     assert big.spec_json["scale"]["replicas"] == 2 and big.generation == 6
     assert [c for c in fake.calls if c[0] == "scale"] == [("scale", (app, 1))], "lowered once"
+
+
+@pytest.mark.anyio()
+async def test_a_model_with_a_copy_on_a_third_machine_is_lowered_at_once_after_the_drain(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Lowered first, Serve could stop the copy on the third machine instead of
+    # the one here. So right after the drain, before the placement read.
+    env, _head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=2)
+    app = f"faden-{big.id}"
+    fake = _Client(_three(_copy(app, [(WORKER, 0.35)], name="b-w"), _copy(app, [(THIRD, 0.35)], name="b-t")))
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    start = len(fake.calls)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    assert fake.calls[start:] == [("placement", env.head_node_id), ("drain", worker.id), ("scale", (app, 1)),
+                                  ("placement", env.head_node_id), ("stop", ("b-w",))]
+    assert big.spec_json["scale"]["replicas"] == 1
+    assert (await _drain(dbsession, env, worker))["lowered"][app]["to"] == 1
+
+
+@pytest.mark.anyio()
+async def test_a_drain_ray_refuses_gives_back_the_count_lowered_before_it(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from faden_backend.services.inference.drivers.ray.client import RayCommandError
+
+    env, _head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=2)
+    app = f"faden-{big.id}"
+    fake = _Client(_placement(_copy(app, [(WORKER, 0.35)], name="b-w"), _copy(app, [(HEAD, 0.35)], name="b-h"),
+                              head_free=0.0))
+
+    async def refuse(**_: Any) -> dict[str, Any]:
+        raise RayCommandError(command_type="drain_ray_node", node_id=None, error_code="runtime_error",
+                              error_message="Ray refused the drain")
+
+    fake.drain_node = refuse  # type: ignore[method-assign]
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    entry = await _drain(dbsession, env, worker)
+    assert entry["state"] == "failed" and "lowered" not in entry
+    assert [c for c in fake.calls if c[0] == "scale"] == [("scale", (app, 1))]
+    assert big.spec_json["scale"]["replicas"] == 2 and big.generation == 6, "lowered, then given back"
+
+
+@pytest.mark.anyio()
+async def test_stopping_a_drain_before_ray_drained_gives_back_a_count_lowered_first(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env, _head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=2)
+    app = f"faden-{big.id}"
+    fake = _Client(_placement(_copy(app, [(WORKER, 0.35)], name="b-w"), _copy(app, [(HEAD, 0.35)], name="b-h"),
+                              head_free=0.0))
+
+    async def gone(**_: Any) -> dict[str, Any]:
+        raise RuntimeError("the machine did not answer")
+
+    fake.drain_node = gone  # type: ignore[method-assign]
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    await membership.advance(dbsession, None, env, manager=_Manager(), ctx={})
+    entry = await _drain(dbsession, env, worker)
+    assert entry["state"] == "starting" and entry["lowered"][app]["to"] == 1 and not entry.get("ray_drained")
+    assert big.spec_json["scale"]["replicas"] == 1
+
+    manager = _Manager()
+    result = await membership.stop_drain(dbsession, worker.id)
+    assert result["resuming"] is False and await _drain(dbsession, env, worker) is None
+    assert big.spec_json["scale"]["replicas"] == 2
+    await membership.advance(dbsession, None, env, manager=manager, ctx={})
+    assert manager.calls == [], "never drained in Ray: no rejoin"
 
 
 @pytest.mark.anyio()
@@ -533,7 +663,9 @@ async def test_a_drain_stopped_while_it_lowers_a_count_still_gives_it_back(
     env, _head, worker = await _cluster(dbsession)
     big = await _deployment(dbsession, env, replicas=2)
     app = f"faden-{big.id}"
-    fake = _StoppedWhileScaling(dbsession, worker.id, _placement(_copy(app, [(WORKER, 0.35)], name="b1"), head_free=0.0))
+    # A copy on a third machine: the count goes down right after the drain.
+    fake = _StoppedWhileScaling(dbsession, worker.id, _three(_copy(app, [(WORKER, 0.35)], name="b1"),
+                                                             _copy(app, [(THIRD, 0.35)], name="b2")))
     monkeypatch.setattr(membership, "_client", lambda gateway: fake)
     await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
     manager = _Manager()
@@ -553,6 +685,52 @@ async def test_a_drain_stopped_while_it_lowers_a_count_still_gives_it_back(
 
     await membership.advance(dbsession, None, env, manager=manager, ctx={})
     assert manager.calls == [("rejoin", worker.id)] and big.spec_json["scale"]["replicas"] == 2
+
+
+@pytest.mark.anyio()
+async def test_a_drain_stopped_while_a_count_goes_down_first_is_not_drained(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Lowered before the drain, and stopped meanwhile: Ray never drains the
+    # machine, so it needs no rejoin (that restarts its copies), and the
+    # count comes back.
+    env, _head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=2)
+    app = f"faden-{big.id}"
+    fake = _StoppedWhileScaling(dbsession, worker.id, _placement(
+        _copy(app, [(WORKER, 0.35)], name="b-w"), _copy(app, [(HEAD, 0.35)], name="b-h"), head_free=0.0))
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    manager = _Manager()
+    await membership.advance(dbsession, None, env, manager=manager, ctx={})
+    assert ("drain", worker.id) not in fake.calls and ("scale", (app, 1)) in fake.calls
+    assert await _drain(dbsession, env, worker) is None
+    assert big.spec_json["scale"]["replicas"] == 2 and big.generation == 6
+    await membership.advance(dbsession, None, env, manager=manager, ctx={})
+    assert manager.calls == []
+
+
+@pytest.mark.anyio()
+async def test_a_drain_stopped_while_the_drain_call_fails_gives_back_the_count(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env, _head, worker = await _cluster(dbsession)
+    big = await _deployment(dbsession, env, replicas=2)
+    app = f"faden-{big.id}"
+    fake = _Client(_placement(_copy(app, [(WORKER, 0.35)], name="b-w"), _copy(app, [(HEAD, 0.35)], name="b-h"),
+                              head_free=0.0))
+
+    async def stopped_then_gone(**_: Any) -> dict[str, Any]:
+        await membership.stop_drain(dbsession, worker.id)
+        raise RuntimeError("the machine did not answer")
+
+    fake.drain_node = stopped_then_gone  # type: ignore[method-assign]
+    monkeypatch.setattr(membership, "_client", lambda gateway: fake)
+    await membership.start_drain(dbsession, None, worker.id, stop_unmovable=True)
+    manager = _Manager()
+    await membership.advance(dbsession, None, env, manager=manager, ctx={})
+    assert await _drain(dbsession, env, worker) is None, "no rejoin queued: Ray never drained it"
+    assert big.spec_json["scale"]["replicas"] == 2
 
 
 class _ChangedWhileScaling(_Client):

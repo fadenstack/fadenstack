@@ -32,8 +32,9 @@ _SKIP_FILES = {
     "rabbitmq/10-faden.conf",
     # Written by the backend at run time; an install starts it as "[]".
     "prometheus/targets.json",
-    # Development-only overlay (mounts source trees that a release lacks).
+    # Development-only overlays (mount source trees that a release lacks; Grafana's development port).
     "docker-compose.dev.yaml",
+    "docker-compose.dev-infra.yaml",
 }
 
 

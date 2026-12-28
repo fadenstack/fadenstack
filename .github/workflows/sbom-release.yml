@@ -26,7 +26,7 @@ on:
         required: true
         type: string
       release_tag:
-        description: "Existing GitHub release tag"
+        description: "Existing GitHub release tag (a runtime image built by hand: runtime-<its image tag>)"
         required: true
         type: string
 
@@ -49,6 +49,13 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$KIND" =~ ^(cli|agent|runtime)$ ]]
+          # A runtime image built and certified by hand with rebuild_runtime_image.py keeps the tag it was pushed under
+          # (ray2.58-vllm0.31.0, or ray2.58-vllm0.31.0-2 for a later build of it). Its release tag is
+          # runtime-<that tag>. A runtime-v tag would start runtime-image-release.yml, which builds and pushes images.
+          if [[ "$KIND" = runtime && "$VERSION" =~ ^ray[0-9]+\.[0-9]+-vllm[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$ ]]; then
+            [[ "$TAG" = "runtime-$VERSION" ]] || { echo "::error::Tag $TAG does not match image $VERSION"; exit 1; }
+            exit 0
+          fi
           # 0.4.4, a fix release of it (0.7.4.1), a Python pre-release (0.4.4rc1, 0.5.0b2) or a runtime's suffix
           # (2.58.0-vllm0.29.0).
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[0-9]+)?((a|b|rc)[0-9]+|-[0-9A-Za-z.]+)?$ ]]
@@ -101,9 +108,12 @@ jobs:
                 -o "spdx-json=sbom/fadenstack-$svc-$VERSION.spdx.json"
             done
           elif [ "$KIND" = runtime ]; then
-            for flavor in gb10 x86_64; do
+            # Each runtime image is built for one platform. Told none, syft takes the runner's (linux/amd64) from an
+            # image index and finds no such image in the GB10 one.
+            for image in gb10:linux/arm64 x86_64:linux/amd64; do
+              flavor="${image%%:*}"
               "$SYFT" "registry:ghcr.io/fadenstack/ray-runtime-$flavor:$VERSION" --select-catalogers "+sbom-cataloger" \
-                -o "spdx-json=sbom/ray-runtime-$flavor-$VERSION.spdx.json"
+                --platform "${image#*:}" -o "spdx-json=sbom/ray-runtime-$flavor-$VERSION.spdx.json"
             done
           fi
           if [ "$KIND" = cli ] || [ "$KIND" = agent ]; then

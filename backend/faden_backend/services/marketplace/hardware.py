@@ -8,9 +8,12 @@ listed with no accelerators rather than guessed at -- the fit check then says
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from faden_backend.services.marketplace.fit import ClusterHardware, Gpu, Machine
+
+log = logging.getLogger(__name__)
 
 MIB = 1024**2
 
@@ -51,13 +54,18 @@ def gpus_from_utilization(utilization: dict[str, Any] | None) -> list[Gpu]:
 def metal_from_node(node: Any) -> dict[str, Any] | None:
     """A Mac's memory for :func:`fit.plan_metal`, from its ``metal`` capability (estimated until a runtime is staged)."""
     from faden_backend.services.inference.drivers.vllm_metal.admission import working_set_bytes  # noqa: PLC0415
+    from faden_backend.services.nodes.this_host import model_budget_bytes  # noqa: PLC0415
 
     working_set, estimated = working_set_bytes(node)
     if not working_set:
         return None
     metal = ((getattr(node, "capabilities_json", None) or {}).get("metal")) or {}
     unified = int(metal.get("unified_memory_bytes") or 0) if isinstance(metal, dict) else 0
-    return {"working_set_bytes": working_set, "unified_bytes": unified, "estimated": estimated}
+    found = {"working_set_bytes": working_set, "unified_bytes": unified, "estimated": estimated}
+    budget = model_budget_bytes(node)
+    if budget is not None:
+        found["model_budget_bytes"] = budget
+    return found
 
 
 async def cluster_hardware(session: Any) -> list[ClusterHardware]:
@@ -71,6 +79,7 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
     )
     from faden_backend.db.models.node_control import InfraNode  # noqa: PLC0415
     from faden_backend.services.inference.bundles import default_bundle_registry  # noqa: PLC0415
+    from faden_backend.services.inference.drivers.ray import machine_caps  # noqa: PLC0415
 
     environments = list((await session.execute(
         select(InferenceEnvironment).order_by(InferenceEnvironment.name),
@@ -130,6 +139,14 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
         if metal is not None:
             # The Mac runtime's own version (0.34), not the Linux engine's.
             metal = {**metal, "runtime_version": getattr(env, "runtime_version", None) or version}
+        beside_server: dict[str, Any] | None = None
+        if driver == "ray":
+            try:
+                # A savepoint: a failed read rolls back to it, and the session stays usable for the rest.
+                async with session.begin_nested():
+                    beside_server = await machine_caps.room_beside_server(session, env)
+            except Exception:  # noqa: BLE001 - the form's hint, never a reason to hide the clusters
+                log.warning("The room beside the server could not be read for cluster %s.", env.id, exc_info=True)
         clusters.append(ClusterHardware(
             environment_id=str(env.id),
             name=env.name,
@@ -138,5 +155,6 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
             vllm_version=version or None,
             runtime=support,
             metal=metal,
+            beside_server=beside_server,
         ))
     return clusters

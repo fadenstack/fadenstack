@@ -91,6 +91,7 @@ def configure_logging() -> None:  # pragma: no cover
     # change handler for default uvicorn logger
     logging.getLogger("uvicorn").handlers = [intercept_handler]
     logging.getLogger("uvicorn.access").handlers = [intercept_handler]
+    quiet_handshake_loggers()
 
     # set logs output, level and format
     logger.remove()
@@ -103,6 +104,41 @@ def configure_logging() -> None:  # pragma: no cover
         # (prompts, provider keys, tokens).
         diagnose=False,
     )
+
+
+#: How websockets starts each line it logs at DEBUG for a connection: "<" received, ">" sent ("! " a refused
+#: handshake). They carry the request line, every header (the cookie, the Authorization header) and a preview
+#: of each frame.
+_CONNECTION_LINE = ("<", ">", "! ")
+
+
+class _DropHandshakeLines(logging.Filter):
+    """Drops what websockets logs at DEBUG for a connection, from a logger it was handed (uvicorn's).
+
+    The legacy implementation logs through an adapter that marks each record with ``websocket``; the Sans-I/O
+    one logs to the logger itself, so its lines are known by how they start.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno > logging.DEBUG:
+            return True
+        if hasattr(record, "websocket"):
+            return False
+        return not (isinstance(record.msg, str) and record.msg.startswith(_CONNECTION_LINE))
+
+
+def quiet_handshake_loggers() -> None:
+    """Keep websockets' handshake headers out of the log, whatever the service's level.
+
+    At DEBUG the library logs each handshake's headers: the client's "Authorization: Bearer <token>" for the
+    live log tail's connection to Loki's gate, and for the connections uvicorn serves, the headers they came
+    with, the session cookie among them. uvicorn hands it the "uvicorn.error" logger for those. Alloy collects
+    this output into Loki, so the values would end up in the logs they guard.
+    """
+    logging.getLogger("websockets").setLevel(logging.INFO)
+    served = logging.getLogger("uvicorn.error")
+    if not any(isinstance(item, _DropHandshakeLines) for item in served.filters):
+        served.addFilter(_DropHandshakeLines())
 
 
 def _use_utf8_stdout() -> None:

@@ -199,6 +199,22 @@ def test_a_choice_on_the_command_line_is_remembered_for_upgrades(monkeypatch: py
     assert cmd.choose(cfg, "sparc") is None
 
 
+@pytest.mark.parametrize(
+    ("saved", "value", "fetched"),
+    [
+        ("all", None, "darwin-arm64"),  # the default: Linux images a Mac cannot run
+        ("aarch64", None, "aarch64,darwin-arm64"),
+        ("all,darwin-arm64", None, None),
+        ("none", None, None),
+        ("all", "x86_64", "x86_64"),
+    ],
+)
+def test_a_mac_that_runs_the_models_fetches_its_own_runtime(
+    saved: str, value: str | None, fetched: str | None,
+) -> None:
+    assert cmd.for_this_mac(FadenConfig(runtime_images=saved), value) == fetched
+
+
 def test_none_fetches_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     def no_docker(*_: Any, **__: Any) -> None:
         raise AssertionError("docker must not run")
@@ -284,7 +300,9 @@ def test_shipped_runtime_manifests_classify_by_target(
     assert {name: image.target for name, image in images.items() if name not in mac_manifests} == {
         "runtime-manifest-gb10-vllm0.29.0.json": "aarch64",
         "runtime-manifest-gb10-vllm0.31.0.json": "aarch64",
+        "runtime-manifest-gb10-vllm0.31.0-2.json": "aarch64",
         "runtime-manifest-x86_64-vllm0.31.0.json": "x86_64",
+        "runtime-manifest-x86_64-vllm0.31.0-2.json": "x86_64",
         "runtime-manifest-x86_64.json": "x86_64",
     }
     assert {image.manifest for image in images.values() if image.target not in rt.parse_selection("all")} == mac_manifests

@@ -248,7 +248,8 @@ def test_a_copy_an_older_release_left_in_the_backup_that_stays_is_told(
 
     assert result.exit_code == 0, result.output
     assert "A decrypted copy an older release left in the backup could not be removed" in _text(result)
-    assert str(folder / backup_crypto.OPENED) in _text(result)
+    # A path longer than the line is broken inside it: compared without any whitespace.
+    assert "".join(str(folder / backup_crypto.OPENED).split()) in "".join(result.output.split())
 
 
 def _killed_restore(install: Path, monkeypatch: pytest.MonkeyPatch) -> Path:

@@ -15,7 +15,16 @@ import GovernancePage from "./GovernancePage";
 vi.mock("~/api/governance", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/api/governance")>();
   const rules = () => ({ list: vi.fn(), create: vi.fn(), update: vi.fn(), remove: vi.fn() });
-  return { ...actual, governanceApi: { toolRules: rules(), toolClasses: rules(), decisions: vi.fn() } };
+  return {
+    ...actual,
+    governanceApi: {
+      toolRules: rules(),
+      toolClasses: rules(),
+      decisions: vi.fn(),
+      sdkTools: vi.fn(),
+      acceptSdkTool: vi.fn(),
+    },
+  };
 });
 vi.mock("~/api/agents", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/api/agents")>();
@@ -55,10 +64,13 @@ const RULE: ToolRule = {
   enabled: true,
   created_at: null,
   updated_at: null,
-  no_effect: false,
+  agent_id: null,
+  disabled_reason: null,
+  created_by: null,
+  updated_by: null,
 };
 
-/** A rule made before allow was taken out. */
+/** An allow rule from before 0.7.5: it changed nothing then, so the upgrade switched it off. */
 const OLD_ALLOW: ToolRule = {
   ...RULE,
   id: "r-old",
@@ -66,7 +78,8 @@ const OLD_ALLOW: ToolRule = {
   tool_pattern: "mcp.github.*",
   action: "allow",
   message: "GitHub tools may run.",
-  no_effect: true,
+  enabled: false,
+  disabled_reason: "legacy_allow",
 };
 
 const open = (tab: string) =>
@@ -77,6 +90,7 @@ beforeEach(() => {
   api.toolRules.list.mockResolvedValue([RULE]);
   api.toolClasses.list.mockResolvedValue([]);
   api.decisions.mockResolvedValue([]);
+  api.sdkTools.mockResolvedValue([]);
   vi.mocked(hasFeature).mockResolvedValue(false);
 });
 
@@ -107,45 +121,80 @@ describe("GovernancePage", () => {
 
   it("says on the rules tab and in the rule editor that a deny wins whatever the priority", async () => {
     open("rules");
-    expect(await screen.findByText(/When several rules match, Deny wins over Ask first, whatever the priority/)).toBeInTheDocument();
+    expect(await screen.findByText(/When several rules match, Deny wins, then Ask first, whatever the priority/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Add rule" }));
     expect(within(await screen.findByRole("dialog")).getByText(/Deny always wins over Ask first\./)).toBeInTheDocument();
   });
 
-  it("makes rules that deny or ask first, and no allow rules", async () => {
+  it("makes rules that deny, ask first or allow, and says what an allow does to an open-world tool", async () => {
+    api.toolRules.create.mockResolvedValue({ ...RULE, id: "r-3", action: "allow" });
     open("rules");
     await userEvent.click(await screen.findByRole("button", { name: "Add rule" }));
-    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("combobox", { name: "Action" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByRole("combobox", { name: "Action" }));
     const options = await screen.findAllByRole("option");
-    expect(options.map((o) => o.textContent)).toEqual(["Deny", "Ask first"]);
+    expect(options.map((o) => o.textContent)).toEqual(["Deny", "Ask first", "Allow"]);
+    await userEvent.click(screen.getByRole("option", { name: "Allow" }));
+
+    // C4: plainly, that an open-world tool then runs without asking, also in Ask.
+    expect(within(dialog).getByTestId("allow-open-world-note")).toHaveTextContent(
+      /runs without asking, also in the Ask mode/,
+    );
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Name" }), "Web search is fine");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Message to the user" }), "Runs without asking.");
+    const pattern = within(dialog).getByRole("textbox", { name: "Tool pattern" });
+    const save = within(dialog).getByRole("button", { name: "Save" });
+
+    for (const wide of ["*", "*_*", "we*"]) {
+      await userEvent.clear(pattern);
+      await userEvent.type(pattern, wide);
+      expect(within(dialog).getByText(/at least 3 characters before any \*/)).toBeInTheDocument();
+      expect(save).toBeDisabled();
+    }
+    // F10: an allow for MCP tools names the server; "mcp.*" would cover every server's tools.
+    for (const wide of ["mcp*", "mcp.*", "mcp.git*"]) {
+      await userEvent.clear(pattern);
+      await userEvent.type(pattern, wide);
+      expect(within(dialog).getByText(/names the server before any \*/)).toBeInTheDocument();
+      expect(save).toBeDisabled();
+    }
+    await userEvent.clear(pattern);
+    await userEvent.type(pattern, "mcp.github.*");
+    expect(within(dialog).queryByText(/names the server before any \*/)).not.toBeInTheDocument();
+    expect(save).toBeEnabled();
+
+    await userEvent.clear(pattern);
+    await userEvent.type(pattern, "web_search");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Agent" }), "desktop");
+    await userEvent.click(save);
+    await waitFor(() =>
+      expect(api.toolRules.create).toHaveBeenCalledWith(
+        expect.objectContaining({ tool_pattern: "web_search", action: "allow", agent_id: "desktop" }),
+      ),
+    );
   });
 
-  it("lists an older allow rule as having no effect, and saves it only as a deny or ask first", async () => {
+  it("lists an allow rule the upgrade switched off, and switches it on", async () => {
     api.toolRules.list.mockResolvedValue([RULE, OLD_ALLOW]);
-    api.toolRules.update.mockResolvedValue({ ...OLD_ALLOW, action: "approval_required", no_effect: false });
+    api.toolRules.update.mockResolvedValue({ ...OLD_ALLOW, enabled: true, disabled_reason: null });
     open("rules");
 
     const row = (await screen.findByText("mcp.github.*")).closest("tr")!;
     expect(within(row).getByText("Allow")).toBeInTheDocument();
-    expect(within(row).getByText("No effect")).toBeInTheDocument();
+    expect(within(row).getByText("Switched off on upgrade")).toBeInTheDocument();
     const denyRow = screen.getByText("mcp.github.delete_*").closest("tr")!;
-    expect(within(denyRow).queryByText("No effect")).not.toBeInTheDocument();
+    expect(within(denyRow).queryByText("Switched off on upgrade")).not.toBeInTheDocument();
 
     await userEvent.click(within(row).getByRole("button", { name: "Edit" }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/Allow is gone: it changed nothing/)).toBeInTheDocument();
-    const save = within(dialog).getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
-
-    await userEvent.click(within(dialog).getByRole("combobox", { name: "Action" }));
-    await userEvent.click(await screen.findByRole("option", { name: "Ask first" }));
-    expect(within(dialog).queryByText(/Allow is gone/)).not.toBeInTheDocument();
-    await userEvent.click(save);
+    expect(within(dialog).getByText(/Switch it on only if these tools should run without asking/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("switch", { name: "Enabled" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
       expect(api.toolRules.update).toHaveBeenCalledWith(
         "r-old",
-        expect.objectContaining({ tool_pattern: "mcp.github.*", action: "approval_required" }),
+        expect.objectContaining({ tool_pattern: "mcp.github.*", action: "allow", enabled: true }),
       ),
     );
   });

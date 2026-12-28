@@ -387,6 +387,8 @@ def test_an_install_without_them_still_starts_every_other_service(
     write_env_file(tmp_path / ".env", {
         "FADEN_GATEWAY_ENCRYPTION_KEY": "chat-key", "FADEN_BACKEND_SETTINGS_MASTER_KEY": "master-key",
         "FADEN_BACKEND_CREDENTIAL_PEPPER": "pepper", "FADEN_MCP_ENCRYPTION_KEY": "mcp-key",
+        "FADEN_BACKEND_NATIVE_METRICS_TOKEN": "metrics-token",
+        "FADEN_LOKI_TOKEN": "l" * 64, "FADEN_PROMETHEUS_TOKEN": "p" * 64,  # the gates' tokens, required
     })
     ctx = compose.ComposeContext(
         compose_files=[tmp_path / "docker-compose.yaml"], env_file=tmp_path / ".env", project_dir=tmp_path,

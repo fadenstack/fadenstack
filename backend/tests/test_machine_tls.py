@@ -25,6 +25,7 @@ from faden_backend.db.models.machine_tls import MachineCA, MachineTlsClient
 from faden_backend.db.models.node_control import InfraNode
 from faden_backend.services.machine_tls import authority as auth
 from faden_backend.services.machine_tls import store
+from faden_backend.settings import settings
 
 MASTER = "test-master-key"
 NOW = datetime(2026, 9, 27, 12, 0, tzinfo=UTC)
@@ -158,6 +159,34 @@ async def test_a_machine_is_issued_for_its_host_and_paced(dbsession: AsyncSessio
     )
     assert moved.names == ["192.0.2.50"]
     assert (await store.status(dbsession, NOW))["machines"][str(node.id)]["names"] == ["192.0.2.50"]
+
+
+@pytest.mark.anyio
+async def test_a_machine_on_this_host_is_issued_for_both_of_its_addresses(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "this_host_address", "host.docker.internal")
+    node = await _node(dbsession, host="127.0.0.1")
+    issued = await store.issue_for_node(
+        dbsession, MASTER, node_id=node.id, host=node.host, this_host=True, csr_pem=_csr(["m"]), now=NOW,
+    )
+    cert = x509.load_pem_x509_certificate(issued.cert_pem.encode())
+    # The agent asks again when the certificate's names, sorted, differ from the ones it is told.
+    assert sorted(_names(cert)) == sorted(issued.names) == sorted(store.machine_names(node.host, this_host=True))
+    assert issued.names == ["127.0.0.1", "host.docker.internal"]
+
+
+@pytest.mark.anyio
+async def test_a_machine_that_only_says_loopback_gets_no_name_of_this_host(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ASVS 5.0 V8.3.1: what a machine reports, and what its request names, do not decide it."""
+    monkeypatch.setattr(settings, "this_host_address", "host.docker.internal")
+    node = await _node(dbsession, host="127.0.0.1")
+    issued = await store.issue_for_node(
+        dbsession, MASTER, node_id=node.id, host=node.host, csr_pem=_csr(["host.docker.internal"]), now=NOW,
+    )
+    assert _names(x509.load_pem_x509_certificate(issued.cert_pem.encode())) == ["127.0.0.1"] == issued.names
 
 
 @pytest.mark.anyio

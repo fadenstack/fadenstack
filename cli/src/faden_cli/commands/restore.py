@@ -331,19 +331,46 @@ def _restore_cmd(
 def _refuse_lost_keys(env_taken: bytes | None, cfg: FadenConfig) -> None:
     """Stop before anything changes when the backup's ``.env`` lacks a key that seals the backup's data.
 
+    A gate token the gates would not start with seals nothing: restore_env puts a new one in with ``.env``,
+    after the swap. Tried here first on the backup's bytes: the renewed ``.env`` reads as the backup's, with
+    only the gate tokens new and each one usable, or the restore stops while nothing has changed yet. So it
+    does for a renewal in a file with line breaks other than line feeds, which compose's own .env reader
+    does not take as line ends: there the new token could land inside another value.
+
     *env_taken* is the backup's ``.env.bak`` as the restore read it (``read_env_snapshot``); ``None``: none.
     """
-    from faden_cli.core.env_gen import lost_data_keys  # noqa: PLC0415
-    from faden_cli.core.key_record import parse_env  # noqa: PLC0415
+    from faden_cli.core import key_record  # noqa: PLC0415
+    from faden_cli.core.env_gen import (  # noqa: PLC0415
+        lost_data_keys,
+        renew_gate_tokens,
+        usable_gate_token,
+    )
+    from faden_cli.core.secret_files import unusable_tokens  # noqa: PLC0415
 
     if env_taken is None:
         return
-    lost = lost_data_keys(parse_env(env_taken), profiles=list(cfg.profiles))
+    lost = lost_data_keys(key_record.parse_env(env_taken), profiles=list(cfg.profiles))
     if lost:
         error(
             f"The backup's .env has no value for {', '.join(lost)}.\n"
             "  Data in the backup is sealed with it and opens with no other value. Nothing was changed.\n"
             "  If this server's own .env holds the key, restore with --skip-env, which keeps that file."
+        )
+        sys.exit(1)
+    taken = env_taken
+    data, renewed = renew_gate_tokens(taken)
+    before, after = key_record.parse_env(taken), key_record.parse_env(data)
+    others = [key for key in before.keys() | after.keys() if before.get(key) != after.get(key)]
+    others = [key for key in others if key not in renewed]
+    text = taken.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    other_breaks = len(text.splitlines()) != len(text.split("\n")) - text.endswith("\n")
+    renewed_usable = all(usable_gate_token(after.get(key, "")) for key in renewed)
+    if (renewed and other_breaks) or others or not renewed_usable or unusable_tokens(after):
+        error(
+            "The backup's .env does not read the same with new gate tokens in it: its lines are not as faden "
+            "writes them. Nothing was changed.\n"
+            "  Put its gate token lines right by hand, or restore with --skip-env, which keeps this server's "
+            ".env."
         )
         sys.exit(1)
 

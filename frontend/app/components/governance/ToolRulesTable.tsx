@@ -1,6 +1,9 @@
 /**
- * Tool rules: deny a tool or ask before it runs, by name; deny wins over ask whatever the priority.
- * Older allow rules are listed as having no effect, and can be changed or deleted.
+ * Tool rules: deny a tool, ask before it runs, or allow it, by name, for every agent or one.
+ * A matching deny wins, then ask first, whatever the priority. An allow lets a read or write tool run
+ * without the tool mode's question; it never does so for a destructive or unclassified tool, and one for
+ * every tool (*) is refused. Allow rules from before 0.7.5 were switched off on the upgrade: they are
+ * listed so, and switching one on is the admin's choice.
  */
 import { useTranslation } from "react-i18next";
 
@@ -20,12 +23,31 @@ import type { ColumnDef } from "~/components/DataTable";
 import { PatternRulesTable, type RuleFormProps } from "./PatternRulesTable";
 
 /** What a rule can be made with. */
-const ACTIONS: ToolRuleAction[] = ["deny", "approval_required"];
+const ACTIONS: ToolRuleAction[] = ["deny", "approval_required", "allow"];
 const ACTION_ORDER: Record<ToolRuleAction, number> = { deny: 0, approval_required: 1, allow: 2 };
 const ACTION_COLOR: Record<ToolRuleAction, ChipProps["color"]> = {
   deny: "error",
   approval_required: "warning",
-  allow: "default",
+  allow: "success",
+};
+
+/** The characters an allow's pattern starts with before any *, at least (the server's `ALLOW_PREFIX_MIN`). */
+const ALLOW_PREFIX_MIN = 3;
+/** What every MCP tool's name starts with: `mcp.<server>.<tool>` (the server's `MCP_PREFIX`). */
+const MCP_PREFIX = "mcp.";
+
+/**
+ * Why an allow's pattern spans too many tools, as the server refuses it; `null` when it names its tools.
+ * `every_tool`: fewer than `ALLOW_PREFIX_MIN` characters before a * (`*`, `*_*`, `we*`). `every_server`: MCP
+ * tools without the whole server name before a * (`mcp*`, `mcp.*`, `mcp.git*`), while `mcp.github.*` passes.
+ */
+const tooWide = (pattern: string): "every_tool" | "every_server" | null => {
+  const trimmed = pattern.trim();
+  if (!trimmed.includes("*")) return null;
+  const fixed = trimmed.split("*", 1)[0];
+  if (fixed.length < ALLOW_PREFIX_MIN) return "every_tool";
+  const server = fixed.startsWith(MCP_PREFIX) ? fixed.slice(MCP_PREFIX.length) : null;
+  return MCP_PREFIX.startsWith(fixed) || (server !== null && server.indexOf(".") <= 0) ? "every_server" : null;
 };
 
 const BLANK: ToolRuleFields = {
@@ -36,9 +58,10 @@ const BLANK: ToolRuleFields = {
   category: "tool_rule",
   priority: 100,
   enabled: true,
+  agent_id: null,
 };
 
-const fieldsOf = ({ name, tool_pattern, action, message, category, priority, enabled }: ToolRule): ToolRuleFields => ({
+const fieldsOf = ({
   name,
   tool_pattern,
   action,
@@ -46,10 +69,12 @@ const fieldsOf = ({ name, tool_pattern, action, message, category, priority, ena
   category,
   priority,
   enabled,
-});
+  agent_id,
+}: ToolRule): ToolRuleFields => ({ name, tool_pattern, action, message, category, priority, enabled, agent_id });
 
 const valid = (f: ToolRuleFields) =>
-  f.action !== "allow" && Boolean(f.name.trim() && f.tool_pattern.trim() && f.message.trim());
+  !(f.action === "allow" && tooWide(f.tool_pattern) !== null) &&
+  Boolean(f.name.trim() && f.tool_pattern.trim() && f.message.trim());
 
 export function ToolRuleActionChip({ action }: { action: ToolRuleAction }) {
   const { t } = useTranslation();
@@ -60,23 +85,24 @@ function ToolRuleForm({ value, onChange }: RuleFormProps<ToolRuleFields>) {
   const { t } = useTranslation();
   const set = <K extends keyof ToolRuleFields>(key: K, v: ToolRuleFields[K]) => onChange({ ...value, [key]: v });
   const allow = value.action === "allow";
+  const wide = allow ? tooWide(value.tool_pattern) : null;
   return (
     <>
-      {allow && <Alert severity="warning">{t("governance.rules.allow_gone")}</Alert>}
       <TextField label={t("governance.rules.name")} value={value.name} required autoFocus onChange={(e) => set("name", e.target.value)} />
       <TextField
         label={t("governance.pattern")}
         value={value.tool_pattern}
         required
-        helperText={t("governance.pattern_help")}
+        error={wide !== null}
+        helperText={wide !== null ? t(`governance.rules.allow_${wide}`) : t("governance.pattern_help")}
         slotProps={{ htmlInput: { style: { fontFamily: "monospace" } } }}
         onChange={(e) => set("tool_pattern", e.target.value)}
       />
       <TextField
         select
         label={t("governance.rules.action_label")}
-        value={allow ? "" : value.action}
-        error={allow}
+        value={value.action}
+        helperText={allow ? t("governance.rules.allow_help") : undefined}
         onChange={(e) => set("action", e.target.value as ToolRuleAction)}
       >
         {ACTIONS.map((a) => (
@@ -85,6 +111,18 @@ function ToolRuleForm({ value, onChange }: RuleFormProps<ToolRuleFields>) {
           </MenuItem>
         ))}
       </TextField>
+      {allow && (
+        <Alert severity="warning" data-testid="allow-open-world-note">
+          {t("governance.rules.allow_open_world_note")}
+        </Alert>
+      )}
+      <TextField
+        label={t("governance.rules.agent")}
+        value={value.agent_id ?? ""}
+        helperText={t("governance.rules.agent_help")}
+        slotProps={{ htmlInput: { style: { fontFamily: "monospace" } } }}
+        onChange={(e) => set("agent_id", e.target.value.trim() ? e.target.value.trim() : null)}
+      />
       <TextField
         label={t("governance.rules.message")}
         value={value.message}
@@ -107,6 +145,11 @@ function ToolRuleForm({ value, onChange }: RuleFormProps<ToolRuleFields>) {
         control={<Switch checked={value.enabled} onChange={(e) => set("enabled", e.target.checked)} />}
         label={t("governance.rules.enabled")}
       />
+      {allow && !value.enabled && (
+        <Typography variant="caption" color="text.secondary">
+          {t("governance.rules.reenable_help")}
+        </Typography>
+      )}
     </>
   );
 }
@@ -122,11 +165,6 @@ export function ToolRulesTable() {
       render: (r) => (
         <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
           <ToolRuleActionChip action={r.action} />
-          {r.no_effect && (
-            <Tooltip title={t("governance.rules.allow_gone")}>
-              <Chip size="small" variant="outlined" label={t("governance.rules.no_effect")} />
-            </Tooltip>
-          )}
         </Stack>
       ),
       minWidth: 130,
@@ -137,7 +175,7 @@ export function ToolRulesTable() {
       searchValue: (r) => `${r.name} ${r.message}`,
       render: (r) => (
         <>
-          <Typography variant="body2" fontWeight={600} sx={{ opacity: r.enabled && !r.no_effect ? 1 : 0.5 }}>
+          <Typography variant="body2" fontWeight={600} sx={{ opacity: r.enabled ? 1 : 0.5 }}>
             {r.name}
           </Typography>
           <Typography variant="caption" color="text.secondary">
@@ -146,6 +184,14 @@ export function ToolRulesTable() {
         </>
       ),
       minWidth: 240,
+    },
+    {
+      key: "agent_id",
+      label: t("governance.rules.agent"),
+      sortable: true,
+      sortValue: (r) => r.agent_id ?? "",
+      render: (r) => (r.agent_id ? <code>{r.agent_id}</code> : t("governance.rules.every_agent")),
+      minWidth: 120,
     },
     { key: "category", label: t("governance.rules.category"), render: (r) => r.category, minWidth: 110 },
     {
@@ -159,8 +205,17 @@ export function ToolRulesTable() {
     {
       key: "enabled",
       label: t("governance.rules.enabled"),
-      render: (r) =>
-        r.enabled ? t("common.yes") : <Chip size="small" variant="outlined" label={t("governance.rules.off")} />,
+      render: (r) => {
+        if (r.enabled) return t("common.yes");
+        if (r.disabled_reason === "legacy_allow") {
+          return (
+            <Tooltip title={t("governance.rules.legacy_allow_help")}>
+              <Chip size="small" variant="outlined" color="warning" label={t("governance.rules.legacy_allow")} />
+            </Tooltip>
+          );
+        }
+        return <Chip size="small" variant="outlined" label={t("governance.rules.off")} />;
+      },
     },
   ];
 

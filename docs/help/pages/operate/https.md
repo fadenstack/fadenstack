@@ -61,6 +61,15 @@ What everyone trusts is one file, `~/fadenstack/tls/ca.crt`. It is public; its p
 | **API clients** | `curl --cacert ca.crt https://ai.example.internal/v1/models`, or `SSL_CERT_FILE=ca.crt` for Python programs. |
 | **Machines** | Nothing to do. |
 
+In the console, **Access control** › **Server certificate** offers `ca.crt` for download. It shows each certificate's
+SHA-256 fingerprint as devices show it. Compare the fingerprint with the one on the server: in `~/fadenstack/tls/`, run
+`openssl x509 -noout -fingerprint -sha256 -in ca.crt`. The page also gives install steps for Windows, macOS, Linux
+(Debian and Ubuntu, Fedora and Red Hat, Firefox), Android, and iPhone and iPad.
+
+The file is public and holds no key. A device that trusts it accepts every certificate this authority issues, so
+install it only on devices that use this server. The page offers the file only when HTTPS uses the authority made on
+the server or a private one of your own. Otherwise, it says there is nothing to install.
+
 ??? info "Renewals and the authority's lifetime"
     Later certificates (a renewal, a new address) are signed by the same authority, so nothing has to be trusted
     again. The authority itself lasts ten years.

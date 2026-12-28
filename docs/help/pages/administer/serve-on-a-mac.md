@@ -14,6 +14,8 @@ a Mac does not do.
 - It has the memory for the model. A Mac gives the model's engine about four fifths of its memory (the rest stays
   with macOS), less a reserve: 3 GiB on a 36 GiB Mac, 4 GiB on 64 GiB, 6 GiB on 128 GiB.
   A Mac needs at least 24 GB of memory to host a model.
+- If the Fadenstack server also runs on this Mac, a break-in on the server reaches the model, and the other way
+  round. With the server on a second machine, each side needs its own break-in.
 
 ## Set the Mac up
 
@@ -144,8 +146,9 @@ agent starts; if the folder is missing, the agent uses the internal SSD. If in d
 - The macOS **firewall** can stop the server reaching the Mac. `faden-agent status` says so when the agent is not
   allowed, and prints the exact command, which an administrator runs once. A new build of the agent has a new path,
   so it may need the command again.
-- **Ports:** allow the model ports **8100-8999** from the server, and **9468** for metrics. Metrics are plain HTTP
-  without a login, as on Linux, so make 9468 reachable only from the server's network.
+- **Ports:** allow the model ports **8100-8999** from the server, and **9468** for metrics. Metrics are plain HTTP, so
+  make 9468 reachable only from the server's network. From agent version 0.3.1, the port asks for the server's token;
+  before that it answers without a login, as on Linux.
 
 Example for a Mac that the server reaches at `192.0.2.10`:
 

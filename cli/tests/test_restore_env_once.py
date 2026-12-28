@@ -174,6 +174,24 @@ def test_restore_env_without_a_record_read_leaves_none(tmp_path: Path) -> None:
     assert not key_record.path_for(env_path).exists()
 
 
+def test_restore_env_renews_a_gate_token_in_what_was_read(tmp_path: Path) -> None:
+    """The new gate token goes into the bytes the restore checked, not into a .env.bak replaced since."""
+    folder = tmp_path / "backup"
+    folder.mkdir()
+    (folder / ".env.bak").write_bytes(SWAPPED + b"FADEN_LOKI_TOKEN=swapped\n")
+    env_path = tmp_path / "install" / ".env"
+    env_path.parent.mkdir()
+    env_path.write_bytes(LIVE)
+
+    assert backup.restore_env(folder, env_path, taken=EnvSnapshot(TAKEN + b"FADEN_LOKI_TOKEN=short\n"))
+
+    written = env_path.read_bytes()
+    assert written.startswith(TAKEN), "every other line as it was read"
+    assert len(written.splitlines()) == len(TAKEN.splitlines()) + 1
+    token = env_gen.read_env_file(env_path)["FADEN_LOKI_TOKEN"]
+    assert token not in {"short", "swapped"}
+    assert env_gen.usable_gate_token(token)
+
 # ── faden restore ──
 
 

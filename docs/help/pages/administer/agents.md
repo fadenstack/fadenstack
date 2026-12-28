@@ -70,10 +70,11 @@ The agent's page opens. Its list status is **Draft**, **Published** or **Retired
 
 ??? info "More about local MCP servers"
     **Local MCP servers**: **Not allowed** (the default) keeps the agent to the server's tools and the
-    application tools its version lists under **Host tools**; a version that lists none holds nothing back, but
-    then every application tool is unclassified and asks first, every time.
-    **Allowed** lets it attach MCP servers on the person's computer; their tools are unclassified, so they always
-    ask first. People in **Developer mode** (see [Users, groups and roles](users.md#developer-mode)) may attach
+    application tools its version lists under **Host tools**. A version that lists none holds nothing back, but
+    then every application tool is unclassified. **Allowed** lets it attach MCP servers on the person's computer,
+    and their tools are unclassified too. Outside [Bypass](policies.md#bypass), an unclassified tool asks before
+    each call, and **Read only** does not offer it.
+    People in **Developer mode** (see [Users, groups and roles](users.md#developer-mode)) may attach
     them either way.
 
     **Advanced** → **Allow plain http on the local network** is off by default. Without it, the application
@@ -236,10 +237,10 @@ Each tool an application brings has a class, which the agent's version sets:
 
 | Class | In the tool modes |
 |---|---|
-| **Read** | Runs in every tool mode but **Off**. |
-| **Write** | Asks first in **Ask** mode and runs in **Auto**. |
-| **Destructive** | Always asks. |
-| **Unclassified** | Always asks. |
+| **Read** | Runs in every tool mode but **Off**. One that reaches outside asks below **Auto**, unless an allow covers it or the version sets it to **Never ask**. |
+| **Write** | Asks first in **Ask** mode, unless an allow covers it or the version sets it to **Never ask**, and runs in **Auto**. |
+| **Destructive** | Asks first in **Ask** and **Auto**, runs in **[Bypass](policies.md#bypass)**, and is not offered in **Off** or **Read only**. |
+| **Unclassified** | Asks first in **Ask** and **Auto**, runs in **[Bypass](policies.md#bypass)**, and is not offered in **Off** or **Read only**. |
 
 People pick the tool mode in the panel, per conversation. Under **Approval levels** the version says where every
 conversation starts (**Starts in**, **Ask** unless you change it) and the highest mode people may pick

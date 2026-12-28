@@ -3,14 +3,23 @@
     "applied": true,
     "restarting": false,
     "runs": [
-      "faden-ray-vllm-gb10-ray2.58-vllm0.31.0"
+      "faden-ray-vllm-gb10-ray2.58-vllm0.31.0-2"
     ],
     "runtimes": [
+      {
+        "bundle_id": "faden-ray-vllm-gb10-ray2.58-vllm0.31.0-2",
+        "certification_status": "passed",
+        "channel": "stable",
+        "default": true,
+        "image": "ghcr.io/fadenstack/ray-runtime-gb10:ray2.58-vllm0.31.0-2",
+        "runtime_version": "2.58.0",
+        "vllm_version": "0.31.0"
+      },
       {
         "bundle_id": "faden-ray-vllm-gb10-ray2.58-vllm0.31.0",
         "certification_status": "passed",
         "channel": "stable",
-        "default": true,
+        "default": false,
         "image": "ghcr.io/fadenstack/ray-runtime-gb10:ray2.58-vllm0.31.0",
         "runtime_version": "2.58.0",
         "vllm_version": "0.31.0"

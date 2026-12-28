@@ -99,6 +99,11 @@ export interface EngineSettingsEditorProps {
   isSuperuser?: boolean;
   /** Set when the target is a Mac: the form offers only what vLLM-Metal can run. */
   mac?: MacEngineView;
+  /**
+   * The share the server writes when none is set, beside its own host
+   * (``machine_caps.fill_default_share``), in place of the engine's default.
+   */
+  filledShare?: number | null;
 }
 
 /** The memory share a cluster uses when none is chosen (the compiler's default). */
@@ -128,6 +133,7 @@ export function EngineSettingsEditor({
   disabled = false,
   isSuperuser,
   mac,
+  filledShare,
 }: EngineSettingsEditorProps) {
   const { t } = useTranslation();
   // Unknown counts as not a superuser: the setting stays locked until the answer is in.
@@ -214,7 +220,7 @@ export function EngineSettingsEditor({
       : null;
 
   // ── memory share ──
-  const defaultShare = target === "cluster" ? CLUSTER_DEFAULT_SHARE : ENGINE_DEFAULT_SHARE;
+  const defaultShare = filledShare ?? (target === "cluster" ? CLUSTER_DEFAULT_SHARE : ENGINE_DEFAULT_SHARE);
   const share = Number(value.gpu_memory_utilization) || defaultShare;
   // On a Mac the share is a fraction of the working set R, not of the whole memory.
   const shareBase = mac ? (mac.workingSetBytes ?? null) : (hardware?.gpuBytes ?? null);
@@ -400,7 +406,9 @@ export function EngineSettingsEditor({
               </Stack>
               {value.gpu_memory_utilization === undefined && (
                 <Typography variant="caption" color="text.secondary">
-                  {t("engine.memory.default", { pct: Math.round(defaultShare * 100) })}
+                  {t(filledShare != null ? "engine.memory.default_server" : "engine.memory.default", {
+                    pct: Math.round(defaultShare * 100),
+                  })}
                 </Typography>
               )}
             </Row>

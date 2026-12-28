@@ -35,6 +35,7 @@
     "dark": "Switch to dark mode"
   },
   "nav": {
+    "server_certificate": "Server certificate",
     "dashboard": "Dashboard",
     "containers_group": "Containers",
     "containers": "Containers",
@@ -843,6 +844,7 @@
     "enabled": "Enabled",
     "error_unexpected": "Something went wrong.",
     "refresh": "Refresh",
+    "search_placeholder": "Search…",
     "saving": "Saving…",
     "skip": "Skip",
     "mode": "Mode",
@@ -1030,6 +1032,7 @@
       "approvals": "Approvals"
     },
     "groups": {
+      "app_origins": "Allowed app websites",
       "auth": "Auth",
       "infrastructure": "Infrastructure",
       "pii": "PII",
@@ -3805,6 +3808,32 @@
       "host_mode": "Encryption between the machines needs Ray to run in the agent's runtime container. {{hosts}} runs Ray on the machine itself and cannot apply it. Run the agent's runtime container there.",
       "switch_off_warning": "Ray's traffic between the machines will cross the network unencrypted."
     },
+    "head_models": {
+      "title": "Models on the head machine",
+      "runs": "Runs models",
+      "coordinates": "Coordinates only",
+      "restarting": "Restarting",
+      "runs_detail": "The head machine runs models like the other machines. It also runs Ray's control store and Serve's controller and proxy.",
+      "coordinates_detail": "The head machine runs Ray's control store and Serve's controller and proxy. It offers Ray no accelerator, so the models run on the other machines.",
+      "switch": "Run models on the head machine",
+      "help": "Switch this off when the head machine is also the Fadenstack server's host. A model there takes memory the server needs, above all on a GPU that shares the system memory.",
+      "off_warning": "The cluster restarts on every machine. Its models stop and load again, which takes minutes for a large model. Models from the head machine need room on the other machines.",
+      "on_warning": "The cluster restarts on every machine. Its models stop and load again, which takes minutes for a large model.",
+      "restart_confirm": "Restart the cluster"
+    },
+    "machine_caps": {
+      "title": "Memory for models beside the server",
+      "detail": "On the machine that also runs the Fadenstack server, this cluster's models together may take only the share faden tune keeps for models there. Saving a model, raising its share or copies, or starting it is refused when it would pass that share. Other machines are not checked.",
+      "col_machine": "Machine",
+      "col_server": "Fadenstack server",
+      "server_label": "{{machine}} runs the Fadenstack server",
+      "server_help": "Tick the machine that also runs the Fadenstack server. If faden tune keeps no share for models there, nothing is checked.",
+      "server_found": "Found automatically",
+      "server_auto": "Until a choice is saved, the machine that faden deploy --local-node joined on the server's own host is ticked for you. Untick it and save to check no machine.",
+      "placement_note": "Copies that Ray places freely among several machines are not counted against one machine.",
+      "save": "Save",
+      "saved": "Saved."
+    },
     "model_downloads": {
       "title": "Where the machines get models",
       "title_standalone": "Where the Mac gets models",
@@ -4134,7 +4163,8 @@
       "help": "Weights first; the rest holds conversations. Leave room if other models share the card.",
       "help_bytes": "Up to {{size}} of each {{total}} card: weights first, the rest holds conversations.",
       "help_mac": "Up to {{size}} of the {{total}} the Mac offers: weights first, the rest holds conversations.",
-      "default": "Not set: {{pct}}% is used."
+      "default": "Not set: {{pct}}% is used.",
+      "default_server": "Not set: {{pct}}% is used, the room left beside the server."
     },
     "kv8": {
       "label": "8-bit context cache",
@@ -4279,6 +4309,9 @@
     "copies_label": "Copies",
     "copies_help_one": "The cluster has room for {{count}} copy at this size.",
     "copies_help_other": "The cluster has room for {{count}} copies at this size. More copies serve more people at once.",
+    "copies_help_server_one": "Beside the server, there is room for {{count}} copy, with {{pct}}% of the accelerator's memory.",
+    "copies_help_server_other": "Beside the server, there is room for up to {{count}} copies. At the number set here, each gets {{pct}}% of the accelerator's memory.",
+    "copies_help_server_full": "Beside the server, less than {{pct}}% of the accelerator's memory is free. Stop a model on the server's machine or lower its share first.",
     "name_label": "Deployment name",
     "name_help": "Lowercase letters, digits and dashes. Shown in lists and logs.",
     "name_invalid": "Use lowercase letters, digits and dashes, starting with a letter or digit.",
@@ -4612,7 +4645,7 @@
         "read": "Read",
         "write": "Write",
         "destructive": "Destructive",
-        "unknown": "Unclassified (always asks)"
+        "unknown": "Unclassified (asks)"
       },
       "status": {
         "new": {
@@ -4769,7 +4802,7 @@
       "local_mcp_disable": "Not allowed",
       "local_mcp_allow": "Allowed",
       "local_mcp_disable_help": "The SDK attaches no local MCP servers, except for users in developer mode.",
-      "local_mcp_allow_help": "The SDK may attach MCP servers on the user's machine. Their tools are unclassified, so they always ask first.",
+      "local_mcp_allow_help": "The SDK may attach MCP servers on the user's machine. Their tools are unclassified: outside Bypass they ask before they run, and Read only does not offer them.",
       "local_mcp_advanced": "Advanced",
       "local_mcp_plain_http": "Allow plain http on the local network",
       "local_mcp_plain_http_help": "Off: the application reaches a person's MCP servers over https, or on their own computer. On: also over plain http, to addresses on the local network. Anyone on the network can read and change what goes to and from such a server; never use it with secrets. Developer mode does not change this.",
@@ -4835,7 +4868,7 @@
       "place_app": "App",
       "place_desk": "Desk",
       "target_argument": "Argument",
-      "place_help": "Place: the argument (a JSON pointer such as /path) that says where a call acts, and what kind of place it is. A work grant covers a tool's calls only inside the places it names; a tool without a place always asks under such a grant."
+      "place_help": "Place: the argument (a JSON pointer such as /path) that says where a call acts, and what kind of place it is. A work grant covers a tool's calls only inside the places it names. Such a grant does not cover a tool without a place."
     },
     "versions": {
       "version": "Version",
@@ -5006,7 +5039,7 @@
     "priority_help": "Lower is tried first; the first rule that matches decides.",
     "rules": {
       "title": "Tool rules",
-      "description": "Deny a tool or ask the user before it runs, by name. They apply to every chat and every agent. When several rules match, Deny wins over Ask first, whatever the priority.",
+      "description": "Deny a tool, ask the user before it runs, or allow it, by name. A rule holds for every agent and chat, or for one agent. When several rules match, Deny wins, then Ask first, whatever the priority.",
       "priority_help": "Orders rules with the same action: the first gives the message. Deny always wins over Ask first.",
       "add": "Add rule",
       "create_title": "New tool rule",
@@ -5025,12 +5058,20 @@
       "category": "Category",
       "enabled": "Enabled",
       "off": "Off",
-      "no_effect": "No effect",
-      "allow_gone": "Allow is gone: it changed nothing, because a Deny or Ask first that matches wins. Change this rule to Deny or Ask first, or delete it. To let a tool run without asking, give it a tool class."
+      "allow_help": "Lets a read or write tool run without the tool mode's question. A destructive or unclassified tool still asks outside Bypass.",
+      "allow_open_world_note": "For a tool that reaches outside your organisation, such as web search, Allow means it runs without asking, also in the Ask mode. What it sends then leaves your organisation without a question.",
+      "allow_every_tool": "An allow names the tools it is for: the pattern starts with at least 3 characters before any * (web_search, mcp.github.*).",
+      "allow_every_server": "An allow for MCP tools names the server before any * (mcp.github.*, not mcp.*).",
+      "agent": "Agent",
+      "agent_help": "Leave empty for every agent and chat, or enter one agent's address or ID.",
+      "every_agent": "Every agent",
+      "legacy_allow": "Switched off on upgrade",
+      "legacy_allow_help": "An allow rule from before version 0.7.5. It had no effect then, so the upgrade switched it off. Check it, then switch it on or delete it.",
+      "reenable_help": "Switch it on only if these tools should run without asking."
     },
     "classes": {
       "title": "Tool classes",
-      "description": "What tools do — read, write or destructive — for the tool modes to act on. A tool no rule classifies is unclassified and always asks.",
+      "description": "What tools do (read, write or destructive), for the tool modes to act on. A tool nobody classifies is unclassified: outside Bypass it asks before it runs, and Read only does not offer it.",
       "add": "Add class",
       "create_title": "New tool class",
       "edit_title": "Edit tool class",
@@ -5040,12 +5081,36 @@
       "annotations": "As its MCP server says",
       "help_read": "Only reads: runs in every mode but Off.",
       "help_write": "Changes things: runs in Auto, asks in Ask.",
-      "help_destructive": "Deletes or cannot be undone: always asks.",
+      "help_destructive": "Deletes or cannot be undone: outside Bypass it asks before it runs, and Read only does not offer it.",
       "help_annotations": "Trust the annotations of these tools' MCP server.",
       "open_world": "Reaches outside",
       "open_world_help": "Whether the tool reaches outside the organisation. Recorded and shown.",
       "open_world_unset": "Not said",
-      "note": "Note"
+      "note": "Note",
+      "origin": "Origin",
+      "origin_admin": "Your rule",
+      "origin_default": "Default",
+      "origin_sdk": "Accepted from the SDK",
+      "edit_default_note": "Saving makes this your rule. It then comes before the agent's contract.",
+      "agent": "Agent",
+      "sdk_title": "Tools the SDKs propose",
+      "sdk_description": "What the SDKs propose for their own tools. In this version none can be accepted, because an app's tool or a local MCP server's tool may carry the same name. A proposed tool stays unclassified: outside Bypass it asks before it runs, and Read only does not offer it.",
+      "sdk_empty": "No app has proposed SDK tools.",
+      "sdk_tool": "Tool",
+      "sdk_declared_class": "Proposed class",
+      "sdk_declared_by": "SDK",
+      "sdk_status": "Status",
+      "sdk_status_proposed": "Proposed",
+      "sdk_status_accepted": "Accepted",
+      "sdk_status_changed": "Changed",
+      "sdk_accept": "Accept",
+      "sdk_accept_title": "Accept SDK tool",
+      "sdk_accept_help": "The class you pick counts for this agent and this exact name. A renamed tool is unclassified again.",
+      "sdk_lower_warning": "This class is lower than the SDK proposes.",
+      "sdk_variants_disagree": "Apps disagree",
+      "sdk_variants_disagree_help": "This app version's manifests propose different classes or reach for this tool. The stricter one is shown.",
+      "sdk_not_acceptable": "Stays unclassified",
+      "sdk_not_acceptable_help": "No SDK tool can be accepted in this version. An app's tool or a local MCP server's tool may carry the same name, and the class would reach it too. Outside Bypass the tool asks before it runs, and Read only does not offer it."
     },
     "decisions": {
       "title": "Decisions",
@@ -5073,7 +5138,8 @@
         "approval_required": "Approval required",
         "approved": "Approved",
         "rejected": "Rejected",
-        "expired": "Expired"
+        "expired": "Expired",
+        "allowed": "Allowed by rule"
       }
     },
     "grants": {
@@ -6204,5 +6270,74 @@
     "models_copying": "Copying…",
     "models_delete_failed": "Could not delete the model: {{error}}",
     "models_load_failed": "Could not load this Mac's models: {{error}}"
+  },
+  "account": {
+    "tool_rules": {
+      "menu": "My tool rules",
+      "title": "My tool rules",
+      "subtitle": "Ask before a tool runs, or switch it off, in your own chats and agents.",
+      "back": "Back",
+      "description": "Your rules can only make things stricter. Your administrator's rules still apply, and you cannot allow a tool here. A change holds from your next tool call.",
+      "empty": "No rules of your own: tools run as your administrator set them.",
+      "add": "Add rule",
+      "create_title": "New rule",
+      "remove_title": "Remove this rule?",
+      "pattern": "Tool",
+      "pattern_help": "A tool name, or a pattern with *: web_search, own-planner__*.",
+      "action_label": "Action",
+      "action": {
+        "approval_required": "Ask first",
+        "deny": "Switch off"
+      },
+      "action_help": "Ask first: you confirm each call. Switch off: the tool does not run.",
+      "agent": "Agent",
+      "agent_help": "Leave empty for all your agents and chats, or enter one agent's address or ID.",
+      "every_agent": "All agents"
+    }
+  },
+  "server_certificate": {
+    "intro": "Devices that open this server over HTTPS must trust its certificate. When the server uses a certificate authority of its own, install that authority's certificate on each device once. Browsers and apps then connect without a warning.",
+    "none": "No certificate authority of this server is in use: HTTPS is off, or its certificate comes from a public issuer that devices trust already. There is nothing to install.",
+    "failed": "The server's certificate details could not be loaded. Reload the page to try again.",
+    "download": "Download the certificate (ca.crt)",
+    "public_only": "The file holds only the public certificate, never a key. A device that trusts it accepts every certificate this authority issues: install it only on devices that use this server.",
+    "fingerprint": "SHA-256 fingerprint",
+    "compare": "Your device shows the same fingerprint in the certificate's details. To be sure the file was not swapped on the way, compare it with the value read on the server itself, in the install's tls folder:",
+    "steps_title": "Install it on your devices",
+    "terminal": "Or in a terminal:",
+    "terminal_admin": "Or in a terminal run as administrator:",
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iPhone and iPad"
+    },
+    "steps": {
+      "windows": {
+        "1": "Open the downloaded ca.crt and choose Install Certificate.",
+        "2": "Choose Local Machine, then Place all certificates in the following store.",
+        "3": "Pick Trusted Root Certification Authorities and finish."
+      },
+      "macos": {
+        "1": "Open the downloaded ca.crt. Keychain Access adds it; pick the System keychain.",
+        "2": "Open the certificate there, expand Trust and set When using this certificate to Always Trust."
+      },
+      "linux": {
+        "1": "Debian and Ubuntu:",
+        "2": "Fedora and Red Hat:",
+        "3": "Firefox keeps a list of its own: Settings, Privacy & Security, Certificates, View Certificates, Authorities, Import."
+      },
+      "android": {
+        "1": "Open Settings, Security (or Security and privacy), More security settings, Encryption and credentials.",
+        "2": "Choose Install a certificate, then CA certificate, and pick ca.crt.",
+        "3": "The menu names differ between device makers and Android versions."
+      },
+      "ios": {
+        "1": "Open ca.crt in Safari and allow the download of the profile.",
+        "2": "Open Settings, General, VPN & Device Management, and install the profile.",
+        "3": "Then open Settings, General, About, Certificate Trust Settings and switch on full trust for it."
+      }
+    }
   }
 }

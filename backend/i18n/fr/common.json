@@ -35,6 +35,7 @@
     "dark": "Passer en mode sombre"
   },
   "nav": {
+    "server_certificate": "Certificat du serveur",
     "dashboard": "Tableau de bord",
     "containers_group": "Conteneurs",
     "containers": "Conteneurs",
@@ -843,6 +844,7 @@
     "enabled": "Activé",
     "error_unexpected": "Une erreur est survenue.",
     "refresh": "Actualiser",
+    "search_placeholder": "Rechercher…",
     "saving": "Enregistrement…",
     "skip": "Passer",
     "mode": "Mode",
@@ -1030,6 +1032,7 @@
       "approvals": "Approbations"
     },
     "groups": {
+      "app_origins": "Sites d'applications autorisés",
       "auth": "Auth",
       "infrastructure": "Infrastructure",
       "pii": "PII",
@@ -3807,6 +3810,32 @@
       "host_mode": "Le chiffrement entre les machines exige que Ray tourne dans le conteneur d'exécution de l'agent. {{hosts}} exécute Ray directement sur la machine et ne peut pas l'appliquer. Lancez-y le conteneur d'exécution de l'agent.",
       "switch_off_warning": "Le trafic de Ray entre les machines traversera le réseau sans chiffrement."
     },
+    "head_models": {
+      "title": "Modèles sur la machine principale",
+      "runs": "Exécute des modèles",
+      "coordinates": "Coordination seulement",
+      "restarting": "Redémarrage",
+      "runs_detail": "La machine principale exécute des modèles comme les autres machines. Elle exécute aussi le magasin de contrôle de Ray ainsi que le contrôleur et le proxy de Serve.",
+      "coordinates_detail": "La machine principale exécute le magasin de contrôle de Ray ainsi que le contrôleur et le proxy de Serve. Elle n'offre aucun accélérateur à Ray : les modèles s'exécutent sur les autres machines.",
+      "switch": "Exécuter des modèles sur la machine principale",
+      "help": "Désactivez cette option si la machine principale héberge aussi le serveur Fadenstack. Un modèle y prend de la mémoire dont le serveur a besoin, surtout avec un GPU qui partage la mémoire système.",
+      "off_warning": "Le cluster redémarre sur chaque machine. Ses modèles s'arrêtent et se rechargent, ce qui prend quelques minutes pour un grand modèle. Les modèles de la machine principale ont besoin de place sur les autres machines.",
+      "on_warning": "Le cluster redémarre sur chaque machine. Ses modèles s'arrêtent et se rechargent, ce qui prend quelques minutes pour un grand modèle.",
+      "restart_confirm": "Redémarrer le cluster"
+    },
+    "machine_caps": {
+      "title": "Mémoire pour les modèles à côté du serveur",
+      "detail": "Sur la machine qui exécute aussi le serveur Fadenstack, les modèles de ce cluster ne peuvent occuper ensemble que la part que faden tune y réserve aux modèles. Enregistrer un modèle, augmenter sa part ou ses copies, ou le démarrer est refusé s'il dépassait cette part. Les autres machines ne sont pas vérifiées.",
+      "col_machine": "Machine",
+      "col_server": "Serveur Fadenstack",
+      "server_label": "{{machine}} exécute le serveur Fadenstack",
+      "server_help": "Cochez la machine qui exécute aussi le serveur Fadenstack. Si faden tune n'y réserve aucune part aux modèles, rien n'est vérifié.",
+      "server_found": "Détectée automatiquement",
+      "server_auto": "Tant qu'aucun choix n'est enregistré, la machine que faden deploy --local-node a jointe sur l'hôte du serveur est cochée d'office. Décochez-la et enregistrez pour ne vérifier aucune machine.",
+      "placement_note": "Les copies que Ray répartit librement entre plusieurs machines ne sont comptées pour aucune machine en particulier.",
+      "save": "Enregistrer",
+      "saved": "Enregistré."
+    },
     "model_downloads": {
       "title": "D'où les machines obtiennent les modèles",
       "title_standalone": "D'où le Mac obtient les modèles",
@@ -4136,7 +4165,8 @@
       "help": "D'abord les poids ; le reste contient les conversations. Laissez de la place si d'autres modèles partagent la carte.",
       "help_bytes": "Jusqu'à {{size}} de chaque carte de {{total}} : d'abord les poids, le reste pour les conversations.",
       "help_mac": "Jusqu'à {{size}} des {{total}} qu'offre le Mac : d'abord les poids, le reste pour les conversations.",
-      "default": "Non défini : {{pct}} % sont utilisés."
+      "default": "Non défini : {{pct}} % sont utilisés.",
+      "default_server": "Non défini : {{pct}} % sont utilisés, la place qui reste à côté du serveur."
     },
     "kv8": {
       "label": "Cache de contexte 8 bits",
@@ -4281,6 +4311,9 @@
     "copies_label": "Copies",
     "copies_help_one": "Le cluster a de la place pour {{count}} copie de cette taille.",
     "copies_help_other": "Le cluster a de la place pour {{count}} copies de cette taille. Plus de copies servent plus de personnes à la fois.",
+    "copies_help_server_one": "À côté du serveur, il y a de la place pour {{count}} copie, avec {{pct}} % de la mémoire de l'accélérateur.",
+    "copies_help_server_other": "À côté du serveur, il y a de la place pour jusqu'à {{count}} copies. Avec le nombre choisi ici, chacune reçoit {{pct}} % de la mémoire de l'accélérateur.",
+    "copies_help_server_full": "À côté du serveur, moins de {{pct}} % de la mémoire de l'accélérateur est libre. Arrêtez d'abord un modèle sur la machine du serveur ou réduisez sa part.",
     "name_label": "Nom du déploiement",
     "name_help": "Minuscules, chiffres et tirets. Affiché dans les listes et les journaux.",
     "name_invalid": "Utilisez des minuscules, des chiffres et des tirets, en commençant par une lettre ou un chiffre.",
@@ -4614,7 +4647,7 @@
         "read": "Lecture",
         "write": "Écriture",
         "destructive": "Destructif",
-        "unknown": "Non classé (demande toujours)"
+        "unknown": "Non classé (demande)"
       },
       "status": {
         "new": {
@@ -4771,7 +4804,7 @@
       "local_mcp_disable": "Non autorisés",
       "local_mcp_allow": "Autorisés",
       "local_mcp_disable_help": "Le SDK n'attache aucun serveur MCP local, sauf pour les utilisateurs en mode développeur.",
-      "local_mcp_allow_help": "Le SDK peut attacher des serveurs MCP sur la machine de l'utilisateur. Leurs outils ne sont pas classés et demandent donc toujours.",
+      "local_mcp_allow_help": "Le SDK peut attacher des serveurs MCP sur la machine de l'utilisateur. Leurs outils ne sont pas classés : en dehors de Bypass, ils demandent avant de s'exécuter, et « Lecture seule » ne les propose pas.",
       "local_mcp_advanced": "Avancé",
       "local_mcp_plain_http": "Autoriser le HTTP non chiffré sur le réseau local",
       "local_mcp_plain_http_help": "Désactivé : l'application atteint les serveurs MCP d'une personne en https ou sur son propre ordinateur. Activé : aussi en HTTP non chiffré, vers des adresses du réseau local. N'importe qui sur le réseau peut lire et modifier ce qui va vers un tel serveur et ce qui en vient ; ne l'utilisez jamais avec des secrets. Le mode développeur n'y change rien.",
@@ -4837,7 +4870,7 @@
       "place_app": "Application",
       "place_desk": "Bureau",
       "target_argument": "Argument",
-      "place_help": "Lieu : l'argument (un pointeur JSON tel que /path) qui indique où agit un appel, et de quel type de lieu il s'agit. Une autorisation de travail ne couvre les appels d'un outil que dans les lieux qu'elle nomme ; un outil sans lieu demande toujours sous une telle autorisation."
+      "place_help": "Lieu : l'argument (un pointeur JSON tel que /path) qui indique où agit un appel, et de quel type de lieu il s'agit. Une autorisation de travail ne couvre les appels d'un outil que dans les lieux qu'elle nomme. Une telle autorisation ne couvre pas un outil sans lieu."
     },
     "versions": {
       "version": "Version",
@@ -5008,7 +5041,7 @@
     "priority_help": "La plus basse est essayée en premier ; la première règle qui correspond décide.",
     "rules": {
       "title": "Règles d'outils",
-      "description": "Interdire un outil ou demander à l'utilisateur avant son exécution, par nom. Elles s'appliquent à chaque chat et à chaque agent. Si plusieurs règles correspondent, « Interdire » l'emporte sur « Demander d'abord », quelle que soit la priorité.",
+      "description": "Interdire un outil, demander à l'utilisateur avant son exécution ou l'autoriser, par nom. Une règle vaut pour chaque agent et chaque chat, ou pour un seul agent. Si plusieurs règles correspondent, « Interdire » l'emporte, puis « Demander d'abord », quelle que soit la priorité.",
       "priority_help": "Ordonne les règles de même action : la première donne le message. « Interdire » l'emporte toujours sur « Demander d'abord ».",
       "add": "Ajouter une règle",
       "create_title": "Nouvelle règle d'outil",
@@ -5027,12 +5060,20 @@
       "category": "Catégorie",
       "enabled": "Active",
       "off": "Désactivée",
-      "no_effect": "Sans effet",
-      "allow_gone": "« Autoriser » n'existe plus : cela ne changeait rien, car un « Interdire » ou « Demander d'abord » qui correspond l'emporte. Passez cette règle à « Interdire » ou « Demander d'abord », ou supprimez-la. Pour qu'un outil s'exécute sans demander, donnez-lui une classe d'outil."
+      "allow_help": "Laisse un outil de lecture ou d'écriture s'exécuter sans la question du mode d'outils. Un outil destructif ou non classé continue de demander en dehors de Bypass.",
+      "allow_open_world_note": "Pour un outil qui sort de votre organisation, comme la recherche web, « Autoriser » signifie qu'il s'exécute sans demander, aussi en mode « Demander ». Ce qu'il envoie quitte alors votre organisation sans question.",
+      "allow_every_tool": "Une autorisation nomme les outils qu'elle vise : le motif commence par au moins 3 caractères avant tout * (web_search, mcp.github.*).",
+      "allow_every_server": "Une autorisation pour des outils MCP nomme le serveur avant tout * (mcp.github.*, pas mcp.*).",
+      "agent": "Agent",
+      "agent_help": "Laisser vide pour chaque agent et chaque chat, ou saisir l'adresse ou l'ID d'un agent.",
+      "every_agent": "Chaque agent",
+      "legacy_allow": "Désactivée à la mise à jour",
+      "legacy_allow_help": "Une règle d'autorisation antérieure à la version 0.7.5. Elle n'avait alors aucun effet, la mise à jour l'a donc désactivée. Vérifiez-la, puis activez-la ou supprimez-la.",
+      "reenable_help": "Ne l'activez que si ces outils doivent s'exécuter sans demander."
     },
     "classes": {
       "title": "Classes d'outils",
-      "description": "Ce que font les outils — lire, écrire ou détruire — pour que les modes d'outils en tiennent compte. Un outil qu'aucune règle ne classe n'est pas classé et demande toujours.",
+      "description": "Ce que font les outils (lire, écrire ou détruire), pour que les modes d'outils en tiennent compte. Un outil que personne ne classe n'est pas classé : en dehors de Bypass, il demande avant de s'exécuter, et « Lecture seule » ne le propose pas.",
       "add": "Ajouter une classe",
       "create_title": "Nouvelle classe d'outil",
       "edit_title": "Modifier la classe d'outil",
@@ -5042,12 +5083,36 @@
       "annotations": "Selon son serveur MCP",
       "help_read": "Lit seulement : s'exécute dans tous les modes sauf Désactivé.",
       "help_write": "Modifie quelque chose : s'exécute en Auto, demande en Demander.",
-      "help_destructive": "Supprime ou est irréversible : demande toujours.",
+      "help_destructive": "Supprime ou est irréversible : en dehors de Bypass, il demande avant de s'exécuter, et « Lecture seule » ne le propose pas.",
       "help_annotations": "Faire confiance aux annotations du serveur MCP de ces outils.",
       "open_world": "Agit à l'extérieur",
       "open_world_help": "Si l'outil agit au-delà de l'organisation. Enregistré et affiché.",
       "open_world_unset": "Non précisé",
-      "note": "Note"
+      "note": "Note",
+      "origin": "Origine",
+      "origin_admin": "Votre règle",
+      "origin_default": "Par défaut",
+      "origin_sdk": "Accepté depuis le SDK",
+      "edit_default_note": "En enregistrant, cette règle devient la vôtre. Elle passe alors avant le contrat de l'agent.",
+      "agent": "Agent",
+      "sdk_title": "Outils proposés par les SDK",
+      "sdk_description": "Ce que les SDK proposent pour leurs propres outils. Dans cette version, aucun ne peut être accepté, car un outil d'une app ou d'un serveur MCP local peut porter le même nom. Un outil proposé reste non classé : en dehors de Bypass, il demande avant de s'exécuter, et « Lecture seule » ne le propose pas.",
+      "sdk_empty": "Aucune application n'a proposé d'outils de SDK.",
+      "sdk_tool": "Outil",
+      "sdk_declared_class": "Classe proposée",
+      "sdk_declared_by": "SDK",
+      "sdk_status": "Statut",
+      "sdk_status_proposed": "Proposé",
+      "sdk_status_accepted": "Accepté",
+      "sdk_status_changed": "Modifié",
+      "sdk_accept": "Accepter",
+      "sdk_accept_title": "Accepter l'outil du SDK",
+      "sdk_accept_help": "La classe choisie vaut pour cet agent et ce nom exact. Un outil renommé n'est de nouveau pas classé.",
+      "sdk_lower_warning": "Cette classe est inférieure à celle que propose le SDK.",
+      "sdk_variants_disagree": "Apps en désaccord",
+      "sdk_variants_disagree_help": "Les manifestes de cette version de l'app proposent des classes ou des portées différentes pour cet outil. La plus stricte est affichée.",
+      "sdk_not_acceptable": "Reste non classé",
+      "sdk_not_acceptable_help": "Aucun outil de SDK ne peut être accepté dans cette version. Un outil d'une app ou d'un serveur MCP local peut porter le même nom, et la classe s'appliquerait aussi à lui. En dehors de Bypass, l'outil demande avant de s'exécuter, et « Lecture seule » ne le propose pas."
     },
     "decisions": {
       "title": "Décisions",
@@ -5075,7 +5140,8 @@
         "approval_required": "Approbation requise",
         "approved": "Approuvé",
         "rejected": "Refusé",
-        "expired": "Expiré"
+        "expired": "Expiré",
+        "allowed": "Autorisé par une règle"
       }
     },
     "grants": {
@@ -6206,5 +6272,74 @@
     "models_copying": "Copie…",
     "models_delete_failed": "Impossible de supprimer le modèle : {{error}}",
     "models_load_failed": "Impossible de charger les modèles de ce Mac : {{error}}"
+  },
+  "account": {
+    "tool_rules": {
+      "menu": "Mes règles d'outils",
+      "title": "Mes règles d'outils",
+      "subtitle": "Demander avant qu'un outil s'exécute, ou le désactiver, dans vos propres chats et agents.",
+      "back": "Retour",
+      "description": "Vos règles ne peuvent que rendre les choses plus strictes. Les règles de votre administrateur s'appliquent toujours, et vous ne pouvez pas autoriser un outil ici. Une modification s'applique dès votre prochain appel d'outil.",
+      "empty": "Aucune règle personnelle : les outils s'exécutent comme votre administrateur les a réglés.",
+      "add": "Ajouter une règle",
+      "create_title": "Nouvelle règle",
+      "remove_title": "Supprimer cette règle ?",
+      "pattern": "Outil",
+      "pattern_help": "Un nom d'outil, ou un motif avec * : web_search, own-planner__*.",
+      "action_label": "Action",
+      "action": {
+        "approval_required": "Demander d'abord",
+        "deny": "Désactiver"
+      },
+      "action_help": "Demander d'abord : vous confirmez chaque appel. Désactiver : l'outil ne s'exécute pas.",
+      "agent": "Agent",
+      "agent_help": "Laisser vide pour tous vos agents et chats, ou saisir l'adresse ou l'ID d'un agent.",
+      "every_agent": "Tous les agents"
+    }
+  },
+  "server_certificate": {
+    "intro": "Les appareils qui ouvrent ce serveur en HTTPS doivent faire confiance à son certificat. Si le serveur utilise sa propre autorité de certification, installez le certificat de cette autorité une fois sur chaque appareil. Les navigateurs et les applications se connectent alors sans avertissement.",
+    "none": "Ce serveur n'utilise pas sa propre autorité de certification : HTTPS est désactivé, ou son certificat vient d'un émetteur public auquel les appareils font déjà confiance. Il n'y a rien à installer.",
+    "failed": "Les informations du certificat du serveur n'ont pas pu être chargées. Rechargez la page pour réessayer.",
+    "download": "Télécharger le certificat (ca.crt)",
+    "public_only": "Le fichier ne contient que le certificat public, jamais de clé. Un appareil qui lui fait confiance accepte tout certificat que cette autorité émet : installez-le uniquement sur les appareils qui utilisent ce serveur.",
+    "fingerprint": "Empreinte SHA-256",
+    "compare": "Votre appareil affiche la même empreinte dans les détails du certificat. Pour être sûr que le fichier n'a pas été remplacé en chemin, comparez-la avec la valeur lue sur le serveur lui-même, dans le dossier tls de l'installation :",
+    "steps_title": "L'installer sur vos appareils",
+    "terminal": "Ou dans un terminal :",
+    "terminal_admin": "Ou dans un terminal lancé en administrateur :",
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iPhone et iPad"
+    },
+    "steps": {
+      "windows": {
+        "1": "Ouvrez le fichier ca.crt téléchargé et choisissez Installer le certificat.",
+        "2": "Choisissez Ordinateur local, puis Placer tous les certificats dans le magasin suivant.",
+        "3": "Choisissez Autorités de certification racines de confiance et terminez."
+      },
+      "macos": {
+        "1": "Ouvrez le fichier ca.crt téléchargé. Trousseaux d'accès l'ajoute ; choisissez le trousseau Système.",
+        "2": "Ouvrez-y le certificat, dépliez Se fier et réglez Lors de l'utilisation de ce certificat sur Toujours approuver."
+      },
+      "linux": {
+        "1": "Debian et Ubuntu :",
+        "2": "Fedora et Red Hat :",
+        "3": "Firefox tient sa propre liste : Paramètres, Vie privée et sécurité, Certificats, Afficher les certificats, Autorités, Importer."
+      },
+      "android": {
+        "1": "Ouvrez Paramètres, Sécurité (ou Sécurité et confidentialité), Autres paramètres de sécurité, Chiffrement et identifiants.",
+        "2": "Choisissez Installer un certificat, puis Certificat CA, et sélectionnez ca.crt.",
+        "3": "Les noms des menus varient selon le fabricant et la version d'Android."
+      },
+      "ios": {
+        "1": "Ouvrez ca.crt dans Safari et autorisez le téléchargement du profil.",
+        "2": "Ouvrez Réglages, Général, VPN et gestion de l'appareil, et installez le profil.",
+        "3": "Ouvrez ensuite Réglages, Général, Informations, Réglages des certificats et activez la confiance totale pour lui."
+      }
+    }
   }
 }

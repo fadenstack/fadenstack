@@ -9,7 +9,8 @@ Richtlinie für personenbezogene Daten, die Tool-Regeln und das, was Benutzer se
 - Für personenbezogene Daten: Das Modul **PII / Datenschutz** ist eingeschaltet (**Einstellungen → Module**; siehe
   [Module](index.md#modules)). Seine Seiten finden Sie unter **Datenschutz (PII)**. Ohne das Modul wird nichts maskiert, mit einer
   Ausnahme: siehe [Wenn das Modul aus ist](#when-the-module-is-off).
-- Für Tool-Regeln: **Agenten → Governance**. Dafür ist kein Modul nötig.
+- Für Tool-Regeln: **Agenten → Governance**. In dieser Version können nur Superuser sie festlegen. Dafür ist kein
+  Modul nötig.
 
 ## Personenbezogene Daten {#personal-data}
 
@@ -208,44 +209,78 @@ Die Erkennungsrate ist der Anteil der Prüfungen mit einem Fund, nicht der Antei
 
 ## Tool-Regeln {#tool-rules}
 
-![Agenten → Governance auf dem Reiter „Tool-Regeln“, neben Tool-Klassen und Entscheidungen: noch keine Regeln, und „Regel hinzufügen“](../images/administer/governance.png)
+![Agenten → Governance auf dem Reiter „Tool-Regeln“, neben Tool-Klassen, Entscheidungen und Freigaben auf Zeit: noch keine Regeln, eine Spalte „Agent“, und „Regel hinzufügen“](../images/administer/governance.png)
 
 **Agenten → Governance → Tool-Regeln** legt nach Namen fest, was geschieht, wenn ein Modell ein Tool ausführen will:
 
 1. Wählen Sie **Regel hinzufügen**.
 
-    ![Neue Tool-Regel: Name, Tool-Muster, Aktion auf Sperren, Nachricht an den Nutzer, Kategorie, Priorität 100 und Aktiv](../images/administer/governance-add-rule.png)
+    ![Neue Tool-Regel: Name, Tool-Muster, Aktion auf Sperren, Agent, Nachricht an den Nutzer, Kategorie, Priorität 100 und Aktiv](../images/administer/governance-add-rule.png)
 
 2. Geben Sie unter **Name** eine Bezeichnung (für Sie) und unter **Tool-Muster** einen Tool-Namen oder ein
    Muster mit `*` ein, z. B. `mcp.github.*`, `knowledge_search` oder `*`.
-3. Wählen Sie die **Aktion**: **Sperren** oder **Erst nachfragen** (der Benutzer gibt jeden Aufruf frei).
-   Eine Regel gilt auch für die Tools, die die App eines Agenten selbst ausführt, etwa die Tools des Browser- und
-   der Office-Agenten: Die App fragt jedes Mal, egal was der Benutzer vorher erlaubt hat, und einer App, die nicht
-   fragen kann, wird das Tool nicht angeboten.
-4. Schreiben Sie die **Nachricht an den Nutzer**: Das wird Benutzern mitgeteilt, wenn die Regel greift.
-5. Legen Sie die **Priorität** fest. Sie ordnet Regeln mit derselben Aktion: Passen mehrere davon, liefert die mit
+3. Wählen Sie die **Aktion**: **Sperren**, **Erst nachfragen** (der Benutzer gibt jeden Aufruf frei) oder
+   **Erlauben** (siehe [Ein Tool erlauben](#allow-a-tool)).
+4. Lassen Sie **Agent** leer für jeden Agenten und Chat, oder geben Sie die Adresse oder ID eines Agenten ein.
+5. Schreiben Sie die **Nachricht an den Nutzer**: Das wird Benutzern mitgeteilt, wenn die Regel greift.
+6. Legen Sie die **Priorität** fest. Sie ordnet Regeln mit derselben Aktion: Passen mehrere davon, liefert die mit
    der niedrigsten Zahl die Nachricht.
-6. Speichern Sie die Regel. Regeln greifen sofort.
+7. Speichern Sie die Regel. Regeln greifen sofort.
 
 Ohne Regeln laufen Tools so, wie es der Tool-Modus vorgibt.
 
+Eine Regel gilt auch für die Tools, die die App eines Agenten selbst ausführt, etwa die Tools des Browser- und der
+Office-Agenten. Bei **Erst nachfragen** fragt die App jedes Mal, egal was der Benutzer vorher erlaubt hat. Einer
+App, die nicht fragen kann, wird das Tool nicht angeboten.
+
+!!! note "Regeln sind keine Sandbox"
+    Sie richten sich nach Tool-Namen, und wer ein Tool bereitstellt, wählt seinen Namen. Eine Regel für
+    `web_search` gilt für jedes Tool namens `web_search`.
+
 ### Wenn mehrere Regeln passen {#when-several-rules-match}
 
-**Sperren** gewinnt vor **Erst nachfragen**, unabhängig von der Priorität. Um einige Tools von einer Regel
-**Sperren** auszunehmen, fassen Sie deren Muster enger: Sperren Sie `mcp.github.delete_*` statt `mcp.github.*`.
-Soll ein Tool ohne Nachfrage laufen, geben Sie ihm eine Tool-Klasse (siehe
-[Tool-Klassen und Tool-Modi](#tool-classes-and-tool-modes)).
+**Sperren** gewinnt vor **Erst nachfragen**, und beide gewinnen vor **Erlauben**, unabhängig von der Priorität. Um
+einige Tools von einer Regel **Sperren** auszunehmen, fassen Sie deren Muster enger: Sperren Sie
+`mcp.github.delete_*` statt `mcp.github.*`. Soll ein Tool ohne Nachfrage laufen, geben Sie ihm eine Tool-Klasse
+(siehe [Tool-Klassen und Tool-Modi](#tool-classes-and-tool-modes)), oder [erlauben Sie es](#allow-a-tool).
+
+### Ein Tool erlauben {#allow-a-tool}
+
+Eine Regel **Erlauben** lässt ein Tool, das als **lesen** oder **schreiben** eingestuft ist, ohne die Frage des
+Tool-Modus laufen, auch im Modus **Fragen**. Das gilt auch für Tools, die über die Organisation hinaus wirken, etwa die Websuche. Was ein
+solches Tool sendet, verlässt die Organisation dann, ohne dass jemand gefragt wird.
+
+Ein Tool, das Sie als **lesen** oder **schreiben** einstufen, läuft mit einer Erlaubnis ohne Nachfrage. Ein Tool
+auf **Wie sein MCP-Server angibt** fragt weiter.
+
+Eine Erlaubnis muss ihre Tools nennen: mindestens drei Zeichen vor dem ersten `*`, und bei MCP-Tools den Server vor
+einem `*` (`mcp.github.*`, nicht `mcp.*`).
+
+Trotz einer Erlaubnis fragen weiter:
+
+- zerstörende und nicht eingestufte Tools, außerhalb von [Bypass](#bypass);
+- Tools, auf die eine Regel **Erst nachfragen** passt, von Ihnen oder von der Person selbst;
+- ein Tool, das der Autor des Agenten auf Nachfragen gestellt hat, etwa mit **Immer nachfragen**;
+- die eigenen Prüfungen einer App auf dem Gerät, etwa die Frage des Chrome-Agenten, bevor er eine andere Adresse
+  öffnet.
+
+Eine Erlaubnis bietet nie ein Tool an, das der Tool-Modus weglässt. Sie gewinnt nie gegen **Sperren** oder das
+**Ausschalten** einer Person. Jeder Aufruf, den sie laufen lässt, steht unter [Entscheidungen](#decisions) als
+**Per Regel erlaubt**, mit der Regel.
 
 ### Regeln „Erlauben“ aus früheren Versionen {#allow-rules}
 
-In früheren Versionen ließ eine Regel **Erlauben**, die vor einer Regel **Sperren** oder **Erst nachfragen** stand
-(mit einer niedrigeren Zahl als Priorität), das Tool durch. Ab dieser Version gewinnt Sperren oder Erst nachfragen
-immer, und Erlauben ändert nichts. Damit angelegte Regeln stehen in der Liste als **Ohne Wirkung**: Ändern Sie sie
-auf **Sperren** oder **Erst nachfragen**, oder löschen Sie sie.
+Regeln **Erlauben** aus Versionen vor 0.7.5 änderten nichts. Das Update auf 0.7.5 schaltet jede davon aus und hält
+das im Audit-Protokoll fest. Die Liste zeigt eine solche Regel als **Beim Update ausgeschaltet**. Schalten Sie eine
+nur ein, wenn ihre Tools ohne Nachfrage laufen sollen; sonst löschen Sie sie.
+
+Ein MCP-Server, der vor Version 0.7.1 eingerichtet wurde, kann ein Tool-Präfix mit Punkt haben, etwa `a.b`. Eine
+Erlaubnis für `mcp.a.*` erreicht dann auch die Tools dieses Servers. Nennen Sie diese Tools genau, oder geben Sie
+dem Server ein neues Tool-Präfix.
 
 ### Tool-Klassen und Tool-Modi {#tool-classes-and-tool-modes}
 
-![Agenten → Governance auf dem Reiter „Tool-Klassen“: noch keine Klassen, daher ist jedes Server-Tool nicht klassifiziert, und „Klasse hinzufügen“](../images/administer/governance-classes.png)
+![Agenten → Governance auf dem Reiter „Tool-Klassen“: fünf Zeilen mit Herkunft „Vorgabe“, alle „lesen“, web_search wirkt nach außen, und die leere Liste der SDK-Vorschläge](../images/administer/governance-classes.png)
 
 **Agenten → Governance → Tool-Klassen** legt nach Muster fest, was Tools tun: **lesen**, **schreiben**,
 **zerstörend** oder **Wie sein MCP-Server angibt** (dem vertrauen, was der MCP-Server des Tools über das Tool
@@ -273,16 +308,20 @@ Kein Modus bis **Automatisch** führt ein zerstörendes oder nicht eingestuftes 
 Die eigenen Tools von Fadenstack (die Suche in der Wissensdatenbank, die Uhrzeit, die Tool-Suche) sind lesende Tools.
 Ebenso `find_tool`, die Suche, die die Agenten-SDKs mitbringen, wenn ein Agent **Lokale MCP-Server** erlaubt (siehe
 [Agenten](agents.md)): Sie findet nur die Tools der MCP-Server auf dem Computer der Person und schaltet sie für den Chat
-ein. Jedes Tool, das sie findet, ist nicht eingestuft und fragt jedes Mal zuerst.
+ein. Jedes Tool, das sie findet, ist nicht eingestuft: Außerhalb von [Bypass](#bypass) fragt es vor jedem Aufruf, und
+**Nur lesen** bietet es nicht an.
 
-Die Agenten-SDKs halten fünf Tool-Namen für ihre eigenen Tools frei, sodass kein Tool einer App einen davon tragen kann,
-und das Gateway gibt jedem seine Klasse, solange Ihre Regel oder die **Host-Tools** des Agenten nichts anderes sagen:
+Die Agenten-SDKs halten sechs Tool-Namen für ihre eigenen Tools frei. Fünf davon haben eine Klasse ab Werk, solange
+die **Host-Tools** des Agenten nichts anderes sagen. Jede solche Klasse ist eine Zeile unter **Tool-Klassen**: Eine
+Klasse, die Sie dort setzen, geht der des Agenten vor. Löschen Sie eine, ist ihr Tool nicht eingestuft und fragt
+nach, außer die **Host-Tools** des Agenten stufen es ein.
 
 | Tool | Klasse | Erreicht das Modell, wo der Agent erlaubt |
 |---|---|---|
 | `find_tool` | lesen | immer |
+| `read_result` (liest ein früheres Tool-Ergebnis des Chats wieder ein) | lesen | immer |
 | `load_skill`, `read_skill_resource` (die eigenen Skills der Person) | lesen | **Lokale Skills** |
-| `web_search` | lesen, wirkt nach außen: fragt unterhalb von **Automatisch** nach | **Lokale MCP-Server** |
+| `web_search` | lesen, wirkt nach außen: fragt unterhalb von **Automatisch** nach, außer eine Erlaubnis deckt es ab | **Lokale MCP-Server** |
 | `run_skill_script` | | nie: Skript-Ausführung bleibt aus |
 
 Wo der Agent es nicht erlaubt, wird das Tool zurückgehalten, egal was seine Host-Tools nennen.
@@ -406,9 +445,10 @@ und jeder abgelehnte Versuch steht im Audit-Protokoll.
 
 **Agenten → Governance → Entscheidungen** listet auf, was die Prüfungen entschieden haben: wann, in welcher Phase
 (**Eingabe**, **Antwort**, **Tool**), das Ergebnis (**Gesperrt**, **Freigabe nötig**, **Freigegeben**,
-**Abgelehnt**, **Abgelaufen**), was dem Benutzer mitgeteilt wurde, den Benutzer, den Agenten und die Anfrage. Der
-abgelehnte Text selbst wird nie gespeichert, nur ein mit einem Schlüssel gebildeter Fingerabdruck: Derselbe Text,
-zweimal abgelehnt, zeigt denselben Wert, und niemand kann den Text daraus zurückgewinnen.
+**Abgelehnt**, **Abgelaufen**, **Per Regel erlaubt**), was dem Benutzer mitgeteilt wurde, den Benutzer, den
+Agenten und die Anfrage. Der abgelehnte Text selbst wird nie gespeichert, nur ein mit einem Schlüssel gebildeter
+Fingerabdruck: Derselbe Text, zweimal abgelehnt, zeigt denselben Wert, und niemand kann den Text daraus
+zurückgewinnen.
 
 ### Laufende Freigaben auf Zeit {#running-grants}
 
@@ -462,6 +502,7 @@ Anwendungen, die die erneute Anmeldung nicht können (ältere SDK-Versionen), er
 |---|---|
 | Eine Tool-Regel hat ein Tool gesperrt | Die Tool-Zeile zeigt **Nicht ausgeführt**. Das Modell erfährt es, mit der Nachricht der Regel, und macht ohne das Tool weiter. |
 | Ein Tool braucht eine Freigabe | „… möchte ausgeführt werden“, mit **Zulassen** und **Ablehnen**. Kommt innerhalb von fünf Minuten keine Antwort, wird der Aufruf nicht ausgeführt (**Abgelaufen**). |
+| Der Server konnte die Tool-Regeln nicht lesen | Jeder Aufruf, der laufen würde, fragt nach: „Your administrator's tool rules could not be read right now, so this tool asks first.“ Keine Freigabe auf Zeit und keine Zustimmung für den Chat beantwortet diese Frage. Eine Person kann dann einen Aufruf zulassen, den eine Regel **Sperren** abgelehnt hätte. |
 | Eine gespeicherte Richtlinie gilt, aber das PII-Modul läuft nicht, und die Richtlinie blockiert | Die Antwort schlägt fehl mit „A PII policy is set for this workspace, but the PII module is not running, so nothing was sent.“ |
 | Der Filter für personenbezogene Daten konnte nicht laufen, und die Richtlinie blockiert | Die Antwort schlägt fehl mit „PII service unavailable and fail_action=block.“ An das Modell wurde nichts gesendet. |
 | Der Filter brauchte für einen langen Text zu lange, und die Richtlinie blockiert | Die Antwort schlägt fehl mit „The PII check took longer than its limit for this request (pii_deadline_exceeded) …“. Es wurde nichts gesendet. Siehe [Lokale PII-Verarbeitung auf CPU oder GPU](../operate/installing.md#local-pii-on-cpu-or-gpu). |

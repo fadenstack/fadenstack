@@ -88,10 +88,16 @@ def doctor_cmd(ctx: click.Context, *, ports: bool) -> None:
     gpu = report.gpu
     if gpu.has_gpu:
         for dev in gpu.devices:
+            memory = "uses this host's memory" if dev.unified_memory else f"{dev.vram_mb} MB"
             console.print(
                 f"[cyan]i[/cyan]  GPU: [bold]{dev.name}[/bold] "
-                f"({dev.vram_mb} MB) -- add this server as a machine to use it"
+                f"({memory}) -- add this server as a machine to use it"
             )
+            if dev.unified_memory:
+                console.print(
+                    "[cyan]i[/cyan]  Models on it share the memory with the server: faden tune sizes the services"
+                    " for what the models leave (--model-reserve-pct)."
+                )
     else:
         console.print("[cyan]i[/cyan]  GPU: none on this server (models run on the machines you add)")
 
@@ -135,6 +141,9 @@ def doctor_cmd(ctx: click.Context, *, ports: bool) -> None:
     # ── How long the logs in Grafana are kept ──
     logs_ok = _logs_check()
 
+    # ── Content marking: off only with a recorded decision ──
+    marking_ok = _marking_check()
+
     # ── Verdict ───────────────────────────────────────────────────
     all_ok = (
         docker.installed
@@ -145,6 +154,7 @@ def doctor_cmd(ctx: click.Context, *, ports: bool) -> None:
         and not conflicts
         and keys_ok
         and logs_ok
+        and marking_ok
     )
     console.print()
     if all_ok:
@@ -310,6 +320,27 @@ def _logs_check() -> bool:
         return False
     days = (env.get("FADEN_LOG_RETENTION_DAYS") or "").strip() or DEPLOY_SETTINGS["FADEN_LOG_RETENTION_DAYS"]
     console.print(f"{_check_mark(True)}  Logs in Grafana: kept {days} days, then deleted for good")
+    return True
+
+
+def _marking_check() -> bool:
+    """Content marking in the install's ``.env``, and faden.yaml's record when it is off; whether all is well.
+
+    Off without a recorded decision fails the check and names the commands that settle it (core/marking.py).
+    """
+    from faden_cli.core import marking  # noqa: PLC0415
+    from faden_cli.core.settings import load_config  # noqa: PLC0415
+
+    found = marking.state(load_config())
+    if found is None:
+        return True
+    if not found.off:
+        console.print(f"{_check_mark(True)}  AI marking: switched on in .env")
+    elif found.unrecorded:
+        console.print(f"{_check_mark(False)}  {found.problem()}")
+        return False
+    else:
+        console.print(f"[cyan]i[/cyan]  {found.note()}")
     return True
 
 

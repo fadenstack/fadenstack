@@ -157,7 +157,7 @@ async def test_mac_and_ray_list_runtimes_for_their_own_drivers(
     ray = await client.get(runtime_url(ray_environment))
     assert ray.status_code == 200, ray.text
     assert [runtime["bundle_id"] for runtime in ray.json()["runtimes"]] == [
-        RAY_RUNTIME, "faden-ray-vllm-gb10-ray2.58-vllm0.29.0",
+        "faden-ray-vllm-gb10-ray2.58-vllm0.31.0-2", RAY_RUNTIME, "faden-ray-vllm-gb10-ray2.58-vllm0.29.0",
     ]
 
     mac = await client.get(runtime_url(mac_environment))

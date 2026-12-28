@@ -224,3 +224,26 @@ async def test_the_dashboard_gets_the_model_list_the_backend_start_renders(
 
     assert rendered == [["Qwen3-0.6B"]]
     assert rendered[0] == await monitoring.cluster_models(dbsession, env.id)
+
+
+async def test_the_dashboard_of_a_mac_does_not_call_it_a_ray_cluster(
+    dbsession: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Neither the reconcile nor the backend's start: no Ray in the title, no panel that only Ray can fill."""
+    (tmp_path / "targets.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "dash").mkdir()
+    prov = MonitoringProvisioner(targets_file=str(tmp_path / "targets.json"), dashboard_dir=str(tmp_path / "dash"))
+    monkeypatch.setattr(prov, "_schedule_reload", lambda: None)
+    monkeypatch.setattr(monitoring, "get_monitoring_provisioner", lambda: prov)
+    env, _, dep = await _mac_env(dbsession)
+    dep.phase = DeploymentPhase.RUNNING.value
+    await dbsession.flush()
+
+    def board() -> tuple[str, bool]:
+        data = json.loads(prov.dashboard_path(env.id).read_text(encoding="utf-8"))
+        return data["title"], any(p["title"] == "Replicas" for p in data["panels"])
+
+    await reconciliation.reconcile_environment(_Ctx(dbsession), env)
+    after_reconcile = board()
+    await prov.rebuild_all(dbsession)
+    assert after_reconcile == board() == (f"Machine · {env.name}", False)

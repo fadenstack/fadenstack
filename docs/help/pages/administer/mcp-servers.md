@@ -88,7 +88,8 @@ no per-person list of MCP servers. You decide what runs with:
 - **Tool rules** under **Agents → Governance**: deny a tool, have the person approve it before it runs, or
   allow it, by name or pattern, such as `mcp.github.*` (see [Policies and personal data](policies.md)).
 - **Tool classes** under **Agents → Governance**: say whether a tool only reads, writes or deletes. The
-  tool mode people pick in the chat acts on that class. A tool nobody classified always asks before it runs.
+  tool mode people pick in the chat acts on that class. A tool nobody classified asks before it runs outside
+  **Bypass**, and **Read only** does not offer it.
 - **An agent's server tools**: each agent gets what a chat gets, only the tools you list (such as
   `mcp.github.*`), or none (see [Agents and add-ins](agents.md)). The limit holds when a tool runs, not only
   in what the model is offered: a call to a tool outside it is refused and never reaches the server.

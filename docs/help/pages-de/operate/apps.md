@@ -78,6 +78,34 @@ Unter **Apps** auf **Updates** laden Sie Dateien herunter, die eine App auf dies
 ??? info "Wenn dieser Server eine eigene Zertifizierungsstelle nutzt"
     Laden Sie für die Office-Add-ins zusätzlich `/install/ca.crt` vom Server herunter und legen Sie es auf jedem Computer unter `%PROGRAMDATA%\Fadenstack\Office\fadenstack-ca.crt` ab.
 
+## Erlaubte App-Websites {#allowed-app-websites}
+
+Manche Apps laufen in einer Webseite, z. B. die Nextcloud-App in Ihrer eigenen Nextcloud. Tragen Sie diese Website
+hier ein, dann können sich ihre Apps anmelden und ihre Agenten nutzen.
+
+1. Öffnen Sie in der Konsole **Einstellungen** › **Allgemein**.
+2. Tragen Sie in der Karte **Authentifizierung / Erlaubte App-Websites** die Websites in
+   **Allowed app websites** ein, durch Kommas getrennt.
+3. Wählen Sie **Speichern**.
+
+In der Befehlszeile: `faden app-origins list`, `faden app-origins add <origin>...` und
+`faden app-origins remove <origin>...`.
+
+Jeder Eintrag ist genau eine Adresse: `https://host` oder `https://host:port`. `http://` geht nur für `localhost`,
+`127.0.0.1` und `[::1]`. Höchstens 50 Einträge passen hinein.
+
+Nur Administratoren können die Liste ändern. Eine Änderung gilt nach
+höchstens 10 Sekunden. Ein schon geöffneter Browser kann die alte Antwort bis zu 10 Minuten behalten.
+
+Wenn eine öffentliche Website einen Server mit privater Adresse aufruft, fragt Chrome möglicherweise einmal nach „Zugriff auf das
+lokale Netzwerk“.
+
+??? info "Was eine eingetragene Website erreicht"
+    Apps in ihren Seiten erreichen die Statusabfrage, die Anmeldung mit Passwort, die Anmeldungen der Apps und ihre
+    eigenen Agent-Routen, `/v1/agents/<agent>/`. Seiten jeder anderen Website, eingetragen oder nicht, können nicht
+    lesen, was die Routen der Konsole, der Administration und der Cookies antworten. Ein Cookie verschafft ihnen keinen
+    Zugang, denn der Server sendet nie `Access-Control-Allow-Credentials`.
+
 ## Ein Server ohne Internetzugang {#a-server-without-internet-access}
 
 Laden Sie `apps.json` und `apps.json.sig` von `https://fadenstack.com/updates/v1/` auf einem anderen Rechner herunter und laden Sie sie unter **Updates** bei **Kein Internet auf diesem Server?** hoch, wie bei der Liste der Releases (siehe [Ein Server ohne Internetzugang](upgrading.md#a-server-without-internet-access)). Oder kopieren Sie sie unverändert zusammen mit der Liste der Releases auf Ihren eigenen Webserver und tragen Sie dessen Adresse als **Release list address** ein.

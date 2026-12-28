@@ -35,6 +35,7 @@
     "dark": "Zu dunklem Modus wechseln"
   },
   "nav": {
+    "server_certificate": "Serverzertifikat",
     "dashboard": "Dashboard",
     "containers_group": "Container",
     "containers": "Container",
@@ -848,6 +849,7 @@
     "enabled": "Aktiviert",
     "error_unexpected": "Etwas ist schiefgelaufen.",
     "refresh": "Aktualisieren",
+    "search_placeholder": "Suchen…",
     "saving": "Wird gespeichert…",
     "skip": "Überspringen",
     "mode": "Modus",
@@ -1035,6 +1037,7 @@
       "approvals": "Freigaben"
     },
     "groups": {
+      "app_origins": "Erlaubte App-Websites",
       "auth": "Auth",
       "infrastructure": "Infrastruktur",
       "pii": "PII",
@@ -3807,6 +3810,32 @@
       "host_mode": "Die Verschlüsselung zwischen den Maschinen setzt voraus, dass Ray im Runtime-Container des Agenten läuft. {{hosts}} führt Ray direkt auf der Maschine aus und kann sie nicht anwenden. Starten Sie dort den Runtime-Container des Agenten.",
       "switch_off_warning": "Rays Datenverkehr zwischen den Maschinen läuft dann unverschlüsselt durch das Netzwerk."
     },
+    "head_models": {
+      "title": "Modelle auf der Head-Maschine",
+      "runs": "Führt Modelle aus",
+      "coordinates": "Nur Koordination",
+      "restarting": "Startet neu",
+      "runs_detail": "Die Head-Maschine führt Modelle aus wie die anderen Maschinen. Sie führt außerdem Rays Kontrollspeicher sowie den Controller und den Proxy von Serve aus.",
+      "coordinates_detail": "Die Head-Maschine führt Rays Kontrollspeicher sowie den Controller und den Proxy von Serve aus. Sie bietet Ray keinen Beschleuniger an, daher laufen die Modelle auf den anderen Maschinen.",
+      "switch": "Modelle auf der Head-Maschine ausführen",
+      "help": "Schalten Sie dies aus, wenn die Head-Maschine zugleich den Fadenstack-Server beherbergt. Ein Modell dort belegt Speicher, den der Server braucht, vor allem bei einer GPU, die sich den Systemspeicher teilt.",
+      "off_warning": "Der Cluster startet auf jeder Maschine neu. Seine Modelle halten an und laden neu, bei einem großen Modell dauert das Minuten. Modelle von der Head-Maschine brauchen Platz auf den anderen Maschinen.",
+      "on_warning": "Der Cluster startet auf jeder Maschine neu. Seine Modelle halten an und laden neu, bei einem großen Modell dauert das Minuten.",
+      "restart_confirm": "Cluster neu starten"
+    },
+    "machine_caps": {
+      "title": "Speicher für Modelle neben dem Server",
+      "detail": "Auf der Maschine, die auch den Fadenstack-Server ausführt, dürfen die Modelle dieses Clusters zusammen nur den Anteil belegen, den faden tune dort für Modelle freihält. Ein Modell zu speichern, seinen Anteil oder seine Kopien zu erhöhen oder es zu starten, wird abgelehnt, wenn es diesen Anteil überschreiten würde. Andere Maschinen werden nicht geprüft.",
+      "col_machine": "Maschine",
+      "col_server": "Fadenstack-Server",
+      "server_label": "{{machine}} führt den Fadenstack-Server aus",
+      "server_help": "Markieren Sie die Maschine, die auch den Fadenstack-Server ausführt. Hält faden tune dort keinen Anteil für Modelle frei, wird nichts geprüft.",
+      "server_found": "Automatisch erkannt",
+      "server_auto": "Solange keine Auswahl gespeichert ist, ist die Maschine markiert, die faden deploy --local-node auf dem Host des Servers angemeldet hat. Entfernen Sie die Markierung und speichern Sie, um keine Maschine zu prüfen.",
+      "placement_note": "Kopien, die Ray frei auf mehrere Maschinen verteilt, werden keiner einzelnen Maschine angerechnet.",
+      "save": "Speichern",
+      "saved": "Gespeichert."
+    },
     "model_downloads": {
       "title": "Woher die Maschinen Modelle bekommen",
       "title_standalone": "Woher der Mac Modelle bekommt",
@@ -4136,7 +4165,8 @@
       "help": "Zuerst die Gewichte; der Rest hält Unterhaltungen. Lassen Sie Platz, wenn andere Modelle die Karte teilen.",
       "help_bytes": "Bis zu {{size}} jeder {{total}}-Karte: zuerst die Gewichte, der Rest für Unterhaltungen.",
       "help_mac": "Bis zu {{size}} der {{total}}, die der Mac bietet: zuerst die Gewichte, der Rest für Unterhaltungen.",
-      "default": "Nicht gesetzt: {{pct}} % werden verwendet."
+      "default": "Nicht gesetzt: {{pct}} % werden verwendet.",
+      "default_server": "Nicht gesetzt: {{pct}} % werden verwendet, der Platz, der neben dem Server frei ist."
     },
     "kv8": {
       "label": "8-Bit-Kontextcache",
@@ -4281,6 +4311,9 @@
     "copies_label": "Kopien",
     "copies_help_one": "Der Cluster hat bei dieser Größe Platz für {{count}} Kopie.",
     "copies_help_other": "Der Cluster hat bei dieser Größe Platz für {{count}} Kopien. Mehr Kopien bedienen mehr Menschen gleichzeitig.",
+    "copies_help_server_one": "Neben dem Server ist Platz für {{count}} Kopie, mit {{pct}} % des Beschleunigerspeichers.",
+    "copies_help_server_other": "Neben dem Server ist Platz für bis zu {{count}} Kopien. Bei der hier gesetzten Zahl erhält jede {{pct}} % des Beschleunigerspeichers.",
+    "copies_help_server_full": "Neben dem Server sind weniger als {{pct}} % des Beschleunigerspeichers frei. Stoppen Sie zuerst ein Modell auf der Maschine des Servers oder senken Sie seinen Anteil.",
     "name_label": "Name der Bereitstellung",
     "name_help": "Kleinbuchstaben, Ziffern und Bindestriche. Erscheint in Listen und Logs.",
     "name_invalid": "Verwenden Sie Kleinbuchstaben, Ziffern und Bindestriche, beginnend mit einem Buchstaben oder einer Ziffer.",
@@ -4614,7 +4647,7 @@
         "read": "Lesen",
         "write": "Schreiben",
         "destructive": "Zerstörend",
-        "unknown": "Nicht eingestuft (fragt immer)"
+        "unknown": "Nicht eingestuft (fragt)"
       },
       "status": {
         "new": {
@@ -4771,7 +4804,7 @@
       "local_mcp_disable": "Nicht erlaubt",
       "local_mcp_allow": "Erlaubt",
       "local_mcp_disable_help": "Das SDK bindet keine lokalen MCP-Server ein, außer für Nutzer im Entwicklermodus.",
-      "local_mcp_allow_help": "Das SDK darf MCP-Server auf dem Rechner des Nutzers einbinden. Ihre Tools sind nicht klassifiziert und fragen deshalb immer nach.",
+      "local_mcp_allow_help": "Das SDK darf MCP-Server auf dem Rechner des Nutzers einbinden. Ihre Tools sind nicht eingestuft: Außerhalb von Bypass fragen sie, bevor sie laufen, und „Nur lesen“ bietet sie nicht an.",
       "local_mcp_advanced": "Erweitert",
       "local_mcp_plain_http": "Unverschlüsseltes HTTP im lokalen Netz erlauben",
       "local_mcp_plain_http_help": "Aus: Die Anwendung erreicht die MCP-Server einer Person über https oder auf ihrem eigenen Computer. An: auch über unverschlüsseltes HTTP, zu Adressen im lokalen Netz. Jeder im Netz kann lesen und ändern, was zu einem solchen Server geht und von ihm kommt; nutzen Sie es nie mit Geheimnissen. Der Entwicklermodus ändert daran nichts.",
@@ -4837,7 +4870,7 @@
       "place_app": "App",
       "place_desk": "Schreibtisch",
       "target_argument": "Argument",
-      "place_help": "Ort: das Argument (ein JSON-Pointer wie /path), das angibt, wo ein Aufruf handelt, und welche Art von Ort es ist. Eine Arbeitsfreigabe deckt die Aufrufe eines Tools nur an den Orten, die sie nennt; ein Tool ohne Ort fragt unter einer solchen Freigabe immer nach."
+      "place_help": "Ort: das Argument (ein JSON-Pointer wie /path), das angibt, wo ein Aufruf handelt, und welche Art von Ort es ist. Eine Arbeitsfreigabe deckt die Aufrufe eines Tools nur an den Orten, die sie nennt. Eine solche Freigabe deckt ein Tool ohne Ort nicht ab."
     },
     "versions": {
       "version": "Version",
@@ -5008,7 +5041,7 @@
     "priority_help": "Niedrigere zuerst; die erste passende Regel entscheidet.",
     "rules": {
       "title": "Tool-Regeln",
-      "description": "Ein Tool sperren oder vor der Ausführung nachfragen, nach Namen. Gilt für jeden Chat und jeden Agenten. Passen mehrere Regeln, gewinnt „Sperren“ vor „Erst nachfragen“, unabhängig von der Priorität.",
+      "description": "Ein Tool sperren, vor der Ausführung nachfragen oder es erlauben, nach Namen. Eine Regel gilt für jeden Agenten und jeden Chat oder für einen Agenten. Passen mehrere Regeln, gewinnt „Sperren“, dann „Erst nachfragen“, unabhängig von der Priorität.",
       "priority_help": "Ordnet Regeln mit derselben Aktion: Die erste liefert die Meldung. „Sperren“ gewinnt immer vor „Erst nachfragen“.",
       "add": "Regel hinzufügen",
       "create_title": "Neue Tool-Regel",
@@ -5027,12 +5060,20 @@
       "category": "Kategorie",
       "enabled": "Aktiv",
       "off": "Aus",
-      "no_effect": "Ohne Wirkung",
-      "allow_gone": "„Erlauben“ gibt es nicht mehr: Es änderte nichts, weil ein passendes „Sperren“ oder „Erst nachfragen“ gewinnt. Ändern Sie die Regel auf „Sperren“ oder „Erst nachfragen“, oder löschen Sie sie. Soll ein Tool ohne Nachfrage laufen, geben Sie ihm eine Tool-Klasse."
+      "allow_help": "Lässt ein lesendes oder schreibendes Tool ohne die Frage des Tool-Modus laufen. Ein zerstörendes oder nicht eingestuftes Tool fragt außerhalb von Bypass weiter.",
+      "allow_open_world_note": "Bei einem Tool, das über Ihre Organisation hinausreicht, etwa der Websuche, heißt „Erlauben“: Es läuft ohne Nachfrage, auch im Modus „Fragen“. Was es sendet, verlässt Ihre Organisation dann ohne Rückfrage.",
+      "allow_every_tool": "Eine Erlaubnis nennt die Tools, für die sie gilt: Das Muster beginnt mit mindestens 3 Zeichen vor einem * (web_search, mcp.github.*).",
+      "allow_every_server": "Eine Erlaubnis für MCP-Tools nennt den Server vor einem * (mcp.github.*, nicht mcp.*).",
+      "agent": "Agent",
+      "agent_help": "Leer lassen für jeden Agenten und Chat, oder die Adresse oder ID eines Agenten eingeben.",
+      "every_agent": "Jeder Agent",
+      "legacy_allow": "Beim Update ausgeschaltet",
+      "legacy_allow_help": "Eine Erlauben-Regel von vor Version 0.7.5. Sie hatte damals keine Wirkung, deshalb hat das Update sie ausgeschaltet. Prüfen Sie sie, dann schalten Sie sie ein oder löschen sie.",
+      "reenable_help": "Schalten Sie sie nur ein, wenn diese Tools ohne Nachfrage laufen sollen."
     },
     "classes": {
       "title": "Tool-Klassen",
-      "description": "Was Tools tun — lesen, schreiben oder zerstören —, damit die Tool-Modi danach handeln. Ein Tool ohne Klasse ist nicht klassifiziert und fragt immer nach.",
+      "description": "Was Tools tun (lesen, schreiben oder zerstören), damit die Tool-Modi danach handeln. Ein Tool, das niemand einstuft, ist nicht eingestuft: Außerhalb von Bypass fragt es, bevor es läuft, und „Nur lesen“ bietet es nicht an.",
       "add": "Klasse hinzufügen",
       "create_title": "Neue Tool-Klasse",
       "edit_title": "Tool-Klasse bearbeiten",
@@ -5042,12 +5083,36 @@
       "annotations": "Wie sein MCP-Server angibt",
       "help_read": "Liest nur: läuft in jedem Modus außer Aus.",
       "help_write": "Ändert etwas: läuft in Auto, fragt in Nachfragen.",
-      "help_destructive": "Löscht oder ist nicht rückgängig zu machen: fragt immer nach.",
+      "help_destructive": "Löscht oder ist nicht rückgängig zu machen: Außerhalb von Bypass fragt es, bevor es läuft, und „Nur lesen“ bietet es nicht an.",
       "help_annotations": "Den Angaben des MCP-Servers dieser Tools vertrauen.",
       "open_world": "Wirkt nach außen",
       "open_world_help": "Ob das Tool über die Organisation hinaus wirkt. Wird festgehalten und angezeigt.",
       "open_world_unset": "Keine Angabe",
-      "note": "Notiz"
+      "note": "Notiz",
+      "origin": "Herkunft",
+      "origin_admin": "Ihre Regel",
+      "origin_default": "Vorgabe",
+      "origin_sdk": "Vom SDK übernommen",
+      "edit_default_note": "Beim Speichern wird dies Ihre Regel. Sie gilt dann vor dem Vertrag des Agenten.",
+      "agent": "Agent",
+      "sdk_title": "Von SDKs vorgeschlagene Tools",
+      "sdk_description": "Was die SDKs für ihre eigenen Tools vorschlagen. In dieser Version lässt sich keines übernehmen, denn ein Tool einer App oder eines lokalen MCP-Servers kann denselben Namen tragen. Ein vorgeschlagenes Tool bleibt nicht eingestuft: Außerhalb von Bypass fragt es, bevor es läuft, und „Nur lesen“ bietet es nicht an.",
+      "sdk_empty": "Keine App hat SDK-Tools vorgeschlagen.",
+      "sdk_tool": "Tool",
+      "sdk_declared_class": "Vorgeschlagene Klasse",
+      "sdk_declared_by": "SDK",
+      "sdk_status": "Status",
+      "sdk_status_proposed": "Vorgeschlagen",
+      "sdk_status_accepted": "Übernommen",
+      "sdk_status_changed": "Geändert",
+      "sdk_accept": "Übernehmen",
+      "sdk_accept_title": "SDK-Tool übernehmen",
+      "sdk_accept_help": "Die gewählte Klasse gilt für diesen Agenten und genau diesen Namen. Ein umbenanntes Tool ist wieder nicht eingestuft.",
+      "sdk_lower_warning": "Diese Klasse ist niedriger, als das SDK vorschlägt.",
+      "sdk_variants_disagree": "Apps uneinig",
+      "sdk_variants_disagree_help": "Die Manifeste dieser App-Version schlagen für dieses Tool verschiedene Klassen oder Reichweiten vor. Angezeigt wird die strengere.",
+      "sdk_not_acceptable": "Bleibt nicht eingestuft",
+      "sdk_not_acceptable_help": "In dieser Version lässt sich kein SDK-Tool übernehmen. Ein Tool einer App oder eines lokalen MCP-Servers kann denselben Namen tragen, und die Klasse würde auch dafür gelten. Außerhalb von Bypass fragt das Tool, bevor es läuft, und „Nur lesen“ bietet es nicht an."
     },
     "decisions": {
       "title": "Entscheidungen",
@@ -5075,7 +5140,8 @@
         "approval_required": "Freigabe nötig",
         "approved": "Freigegeben",
         "rejected": "Abgelehnt",
-        "expired": "Abgelaufen"
+        "expired": "Abgelaufen",
+        "allowed": "Per Regel erlaubt"
       }
     },
     "grants": {
@@ -6206,5 +6272,74 @@
     "models_copying": "Wird kopiert…",
     "models_delete_failed": "Das Modell konnte nicht gelöscht werden: {{error}}",
     "models_load_failed": "Die Modelle dieses Macs konnten nicht geladen werden: {{error}}"
+  },
+  "account": {
+    "tool_rules": {
+      "menu": "Meine Tool-Regeln",
+      "title": "Meine Tool-Regeln",
+      "subtitle": "Vor einem Tool nachfragen oder es ausschalten, in Ihren eigenen Chats und Agenten.",
+      "back": "Zurück",
+      "description": "Ihre Regeln können nur strenger machen. Die Regeln Ihres Administrators gelten weiter, und erlauben können Sie hier kein Tool. Eine Änderung gilt ab Ihrem nächsten Tool-Aufruf.",
+      "empty": "Keine eigenen Regeln: Tools laufen so, wie Ihr Administrator sie eingestellt hat.",
+      "add": "Regel hinzufügen",
+      "create_title": "Neue Regel",
+      "remove_title": "Diese Regel entfernen?",
+      "pattern": "Tool",
+      "pattern_help": "Ein Tool-Name oder ein Muster mit *: web_search, own-planner__*.",
+      "action_label": "Aktion",
+      "action": {
+        "approval_required": "Erst nachfragen",
+        "deny": "Ausschalten"
+      },
+      "action_help": "Erst nachfragen: Sie bestätigen jeden Aufruf. Ausschalten: Das Tool läuft nicht.",
+      "agent": "Agent",
+      "agent_help": "Leer lassen für alle Ihre Agenten und Chats, oder die Adresse oder ID eines Agenten eingeben.",
+      "every_agent": "Alle Agenten"
+    }
+  },
+  "server_certificate": {
+    "intro": "Geräte, die diesen Server über HTTPS öffnen, müssen seinem Zertifikat vertrauen. Nutzt der Server eine eigene Zertifizierungsstelle, installieren Sie deren Zertifikat einmal auf jedem Gerät. Browser und Apps verbinden sich dann ohne Warnung.",
+    "none": "Dieser Server nutzt keine eigene Zertifizierungsstelle: HTTPS ist aus, oder sein Zertifikat stammt von einem öffentlichen Aussteller, dem Geräte schon vertrauen. Es gibt nichts zu installieren.",
+    "failed": "Die Zertifikatsangaben des Servers konnten nicht geladen werden. Laden Sie die Seite neu, um es noch einmal zu versuchen.",
+    "download": "Zertifikat herunterladen (ca.crt)",
+    "public_only": "Die Datei enthält nur das öffentliche Zertifikat, nie einen Schlüssel. Ein Gerät, das ihm vertraut, akzeptiert jedes Zertifikat, das diese Stelle ausstellt: Installieren Sie es nur auf Geräten, die diesen Server nutzen.",
+    "fingerprint": "SHA-256-Fingerabdruck",
+    "compare": "Ihr Gerät zeigt denselben Fingerabdruck in den Details des Zertifikats. Um sicherzugehen, dass die Datei unterwegs nicht ausgetauscht wurde, vergleichen Sie ihn mit dem Wert, der auf dem Server selbst gelesen wird, im Ordner tls der Installation:",
+    "steps_title": "Auf Ihren Geräten installieren",
+    "terminal": "Oder im Terminal:",
+    "terminal_admin": "Oder in einem Terminal als Administrator:",
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iPhone und iPad"
+    },
+    "steps": {
+      "windows": {
+        "1": "Öffnen Sie die heruntergeladene ca.crt und wählen Sie Zertifikat installieren.",
+        "2": "Wählen Sie Lokaler Computer, dann Alle Zertifikate in folgendem Speicher speichern.",
+        "3": "Wählen Sie Vertrauenswürdige Stammzertifizierungsstellen und schließen Sie ab."
+      },
+      "macos": {
+        "1": "Öffnen Sie die heruntergeladene ca.crt. Die Schlüsselbundverwaltung fügt sie hinzu; wählen Sie den Schlüsselbund System.",
+        "2": "Öffnen Sie dort das Zertifikat, klappen Sie Vertrauen auf und stellen Sie Bei Verwendung dieses Zertifikats auf Immer vertrauen."
+      },
+      "linux": {
+        "1": "Debian und Ubuntu:",
+        "2": "Fedora und Red Hat:",
+        "3": "Firefox führt eine eigene Liste: Einstellungen, Datenschutz & Sicherheit, Zertifikate, Zertifikate anzeigen, Zertifizierungsstellen, Importieren."
+      },
+      "android": {
+        "1": "Öffnen Sie Einstellungen, Sicherheit (oder Sicherheit und Datenschutz), Weitere Sicherheitseinstellungen, Verschlüsselung und Anmeldedaten.",
+        "2": "Wählen Sie Zertifikat installieren, dann CA-Zertifikat, und wählen Sie ca.crt.",
+        "3": "Die Menünamen unterscheiden sich je nach Hersteller und Android-Version."
+      },
+      "ios": {
+        "1": "Öffnen Sie ca.crt in Safari und erlauben Sie das Laden des Profils.",
+        "2": "Öffnen Sie Einstellungen, Allgemein, VPN und Geräteverwaltung, und installieren Sie das Profil.",
+        "3": "Öffnen Sie dann Einstellungen, Allgemein, Info, Zertifikatsvertrauenseinstellungen und schalten Sie volles Vertrauen dafür ein."
+      }
+    }
   }
 }

@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from faden_backend.services.agents import sdk_tools
 from faden_backend.services.agents.app_review import (
     AcceptError,
     ManifestRow,
@@ -98,6 +99,37 @@ def test_tools_held_back_from_requests_are_new_without_a_class_and_say_nothing_a
     assert r.tools[0].suggested_class == "unknown" and r.tools[0].apps == ["requests"]
     stale = _row("", "", [_tool("export_pdf")], source="request", days_ago=40)
     assert review([stale], version, now=NOW).tools == []
+
+
+def test_a_held_tool_the_sdk_declares_as_its_own_is_reviewed_with_the_sdk_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Once SDK tools can be accepted: an app's manifest's new hash flags nothing; a held SDK tool is no app tool."""
+    monkeypatch.setattr(sdk_tools, "ACCEPTING", True)
+    version = _Version(host_tool_contract=[{"name": "read_page", "risk": "read", "schema_sha256": "a"}])
+    before = _row("Desktop", "0.1.3", [_tool("read_page", "read", "a")], days_ago=3)
+    with_delegate = _row("Desktop", "0.2.0", [_tool("read_page", "read", "a")], days_ago=1)
+    with_delegate.manifest["sdk_tools"] = [{"name": "delegate", "class": "write"}, {"name": "find_tool", "class": "read"}]
+    # The newest variant of the same version: delegation is off on that computer.
+    without = _row("Desktop", "0.2.0", [_tool("read_page", "read", "a")])
+    without.manifest["sdk_tools"] = [{"name": "find_tool", "class": "read"}]
+    held = _row("", "", [_tool("delegate"), _tool("merge_pull_request")], source="request")
+
+    r = review([without, with_delegate, before, held], version, now=NOW)
+    assert _status(r) == {"merge_pull_request": "new", "read_page": "same"}
+    assert r.pending == 1
+    assert review([before], version, now=NOW).pending == 0
+
+
+def test_in_this_version_a_held_tool_stays_in_the_app_review_whatever_an_app_declares() -> None:
+    """0.7.5 accepts no SDK tool: a held tool stays here, where the contract can take it; no app hides it."""
+    version = _Version(host_tool_contract=[{"name": "read_page", "risk": "read", "schema_sha256": "a"}])
+    app = _row("Desktop", "0.2.0", [_tool("read_page", "read", "a")], days_ago=1)
+    app.manifest["sdk_tools"] = [{"name": "delegate", "class": "write"}, {"name": "merge_pull_request"}]
+    held = _row("", "", [_tool("delegate"), _tool("merge_pull_request")], source="request")
+    r = review([app, held], version, now=NOW)
+    assert _status(r) == {"delegate": "new", "merge_pull_request": "new", "read_page": "same"}
+    assert r.pending == 2
 
 
 def test_an_empty_contract_allows_everything_so_every_tool_is_new() -> None:

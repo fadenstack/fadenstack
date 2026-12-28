@@ -4,10 +4,11 @@ Going back is ``faden restore`` of the upgrade's backup, then the older faden an
 Upgrading, Going back; OpenBao plan 16, C1). An older faden's restore must still work, as a fallback. This
 release changes the backups: the pre-upgrade backup is always encrypted (the backup key is made before it), the
 key record goes in beside ``.env.bak`` with its checksum in the manifest, and the encrypted index names the
-release. These tests run the real CLI of 0.7.4 (the release before this one), 0.7.3 and 0.7.2, each taken from
-its tag, in a process of its own on a backup this CLI made: ``faden restore --verify-only`` with the recovery key
-left on the server, then that release's ``restore_env``. None of them knows the key record. The databases' part
-of a restore (``pg_dump`` archives, the swap) is unchanged and is checked on the lab server (gate G2).
+release. These tests run the real CLI of 0.7.4.1 (the release before this one), 0.7.4, 0.7.3 and 0.7.2, each
+taken from its tag, in a process of its own on a backup this CLI made: ``faden restore --verify-only`` with
+the recovery key left on the server, then that release's ``restore_env``. None of them knows the key record.
+The databases' part of a restore (``pg_dump`` archives, the swap) is unchanged and is checked on the lab
+server (gate G2).
 
 After going back, the older faden leaves this release's key record beside the ``.env`` it put back: stale, and
 this CLI writes it again from that ``.env`` once the keys open the data, when the install is upgraded forward.
@@ -33,7 +34,7 @@ from faden_cli.core.compose import ComposeContext
 REPO = Path(__file__).resolve().parents[2]
 REAL_RUN = subprocess.run  # before conftest's guard wraps it for each test
 #: The release before this one first. 0.7.2 has no release marker of its own restore (0.7.3 added it).
-RELEASES = ["0.7.4", "0.7.3", "0.7.2"]
+RELEASES = ["0.7.4.1", "0.7.4", "0.7.3", "0.7.2"]
 
 
 def _cli_of(release: str, tmp_path: Path) -> Path | None:
@@ -155,8 +156,8 @@ def _environ() -> dict[str, str]:
 # A restore never unpacks files, so the release marker (.faden-release) still says what the upgrade unpacked,
 # this release. 0.7.2's restore leaves it so; 0.7.2's `upgrade` and `deploy` read it and refuse the install as
 # newer than themselves, while its `up`, `status`, `backup` and `restore` never read it. This faden's restore
-# writes the backup's release into the marker (so do the restores of 0.7.3 and 0.7.4), and a marker written by
-# hand works the same.
+# writes the backup's release into the marker (so do the restores of 0.7.3, 0.7.4 and 0.7.4.1), and a marker
+# written by hand works the same.
 
 _COMMANDS = r"""
 import json, sys

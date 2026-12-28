@@ -51,10 +51,13 @@ Der **Tool-Modus** legt fest, was Tools in diesem Chat tun dürfen, ohne Sie zu 
 
 Jeder Chat beginnt mit **Fragen**. Sie können den Modus ändern, sobald der Chat begonnen hat; er bleibt dann bei diesem Chat. Bei einem Tool, das zuerst fragt, steht in der Liste **fragt zuerst**.
 
+Ihr Administrator kann einzelne lesende oder schreibende Tools, etwa die Websuche, ohne Nachfrage laufen lassen,
+auch im Modus **Fragen**.
+
 Kein Modus bis **Automatisch** führt ein zerstörendes oder nicht eingestuftes Tool aus, ohne Sie zu fragen. Nur [Bypass](#bypass), das Ihr Administrator erlauben muss, tut das.
 
 ??? info "Warum viele Tools zuerst fragen"
-    Die Tools vieler Dienste sind nicht eingestuft, bis Ihr Administrator festlegt, was sie tun: Sie fragen immer, und **Nur lesen** lässt sie weg.
+    Die Tools vieler Dienste sind nicht eingestuft, bis Ihr Administrator festlegt, was sie tun. Sie fragen vor jedem Aufruf, außer in [Bypass](#bypass), und **Nur lesen** lässt sie weg.
 
 ## Ein Tool zulassen {#approve-a-tool}
 
@@ -68,6 +71,26 @@ Wenn ein Tool Ihre Zustimmung braucht, hält die Antwort an, und eine Karte zeig
 ??? info "Mehr zum Zulassen von Tools"
     - Wenn Sie die Karte einige Minuten lang nicht beantworten, wird das Tool nicht ausgeführt.
     - Ihre Organisation kann außerdem Regeln für einzelne Tools haben: Manche werden nie ausgeführt, manche fragen immer zuerst. Wenn eine Regel ein Tool stoppt, sehen Sie, während die Antwort geschrieben wird, **Nicht ausgeführt** mit dem Namen des Tools und dem Grund.
+
+## Ihre eigenen Tool-Regeln {#my-tool-rules}
+
+Unter **Meine Tool-Regeln** im Benutzermenü können Sie Tools für sich selbst strenger einstellen:
+
+![Meine Tool-Regeln: noch keine eigenen Regeln, und „Regel hinzufügen“](../images/use/my-tool-rules.png)
+
+1. Wählen Sie **Regel hinzufügen**.
+
+    ![Neue Regel: Tool, Aktion auf Erst nachfragen, und Agent](../images/use/my-tool-rules-add.png)
+
+2. Geben Sie unter **Tool** einen Tool-Namen oder ein Muster mit `*` ein, z. B. `web_search` oder `own-planner__*`.
+3. Wählen Sie die **Aktion**: **Erst nachfragen** (Sie bestätigen jeden Aufruf) oder **Ausschalten** (das Tool
+   läuft nicht).
+4. Lassen Sie **Agent** leer für alle Ihre Agenten und Chats, oder geben Sie die Adresse oder ID eines Agenten ein.
+5. Speichern Sie die Regel. Sie gilt ab Ihrem nächsten Tool-Aufruf.
+
+Erlauben können Sie hier kein Tool, und die Regeln Ihres Administrators gelten weiter. Sie können bis zu 100 Regeln
+anlegen. Administratoren sehen sie nicht unter **Governance**, aber jede Änderung wird im Audit-Protokoll
+festgehalten.
 
 ## Bypass für lange, sich wiederholende Arbeit {#bypass}
 

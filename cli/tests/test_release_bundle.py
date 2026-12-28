@@ -60,7 +60,7 @@ def test_a_release_carries_the_deployment_and_nothing_an_install_made() -> None:
             "nginx/select-config.sh", "tls/README.md", "initdb/01-init.sql",
             "clickhouse/config.d/system-logs.xml", "prometheus/prometheus.yml"} <= shipped
     for never in (".env", ".bootstrap-credentials", "rabbitmq/definitions.json", "prometheus/targets.json",
-                  "docker-compose.dev.yaml", "base/Dockerfile"):
+                  "docker-compose.dev.yaml", "docker-compose.dev-infra.yaml", "base/Dockerfile"):
         assert never not in shipped, never
     assert not [rel for rel in shipped if rel.startswith("backups/")]
     assert [rel for rel in shipped if rel.startswith("agent-binaries/")] == ["agent-binaries/.gitignore"]

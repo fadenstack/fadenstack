@@ -88,10 +88,16 @@ def file_purl(product: str, filename: str, version: str) -> str:
     return f"pkg:generic/{quote(product, safe='')}/{quote(filename, safe='')}@{quote(version, safe='')}"
 
 
-def image_purl(repository: str, digest: str) -> str:
-    """Package URL of an image: pkg:oci/<name>@sha256:<hex>?repository_url=<registry/path>."""
+def image_purl(repository: str, digest: str, platform: str = "") -> str:
+    """Package URL of an image: pkg:oci/<name>@sha256:<hex>?repository_url=<registry/path>.
+
+    For one platform of a multi-platform image (``platform`` such as linux/arm64), the qualifier arch names its
+    architecture, ahead of repository_url as the package URL spec orders qualifiers.
+    """
     name = repository.rstrip("/").rsplit("/", 1)[-1]
-    return f"pkg:oci/{quote(name, safe='')}@{quote(digest, safe=':')}?repository_url={quote(repository, safe='/')}"
+    arch = f"arch={quote(platform.split('/')[1], safe='')}&" if platform else ""
+    return (f"pkg:oci/{quote(name, safe='')}@{quote(digest, safe=':')}?{arch}"
+            f"repository_url={quote(repository, safe='/')}")
 
 
 def classify(filename: str) -> dict[str, str]:
@@ -149,6 +155,7 @@ def enrich(
     digest: str = "",
     name: str = "",
     licence: str = "",
+    platform: str = "",
     flags: dict[str, str] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
@@ -157,7 +164,9 @@ def enrich(
     For a file the hashes are computed from ``subject_file``. For an image the
     registry digest is the SHA-256 (verified against ``manifest_file``, the raw
     manifest bytes fetched by digest) and the SHA-512 is taken over the same
-    manifest bytes, because an image has no single file to hash.
+    manifest bytes, because an image has no single file to hash. ``platform``
+    (os/architecture[/variant]) marks the SBOM of one platform of a
+    multi-platform image.
     """
     if kind not in ("file", "image"):
         raise SbomError(f"kind must be file or image, not {kind!r}")
@@ -187,7 +196,9 @@ def enrich(
         hashes = digest_file(manifest_file)
         if f"sha256:{hashes['SHA-256']}" != digest:
             raise SbomError("the manifest bytes do not hash to the image digest")
-        purl = image_purl(repository, digest)
+        if platform and not re.fullmatch(r"[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)?", platform):
+            raise SbomError(f"--platform must be os/architecture[/variant], not {platform!r}")
+        purl = image_purl(repository, digest, platform)
         component_type = "container"
         component_name = name or repository
         props = dict(flags or {
@@ -349,6 +360,7 @@ def build_parser() -> argparse.ArgumentParser:
     e.add_argument("--digest", default="", help="sha256:<hex> (kind image)")
     e.add_argument("--name", default="", help="component name; default the filename or repository")
     e.add_argument("--licence", default="", help="SPDX expression of the deliverable, if known")
+    e.add_argument("--platform", default="", help="os/architecture[/variant] of one platform of an index (kind image)")
     v = sub.add_parser("validate", help="check the required fields and report coverage")
     v.add_argument("--input", required=True)
     v.add_argument("--label", default="")
@@ -374,6 +386,7 @@ def main(argv: list[str] | None = None) -> int:
                 digest=args.digest,
                 name=args.name,
                 licence=args.licence,
+                platform=args.platform,
             )
             Path(args.output).write_text(json.dumps(bom, indent=2) + "\n", encoding="utf-8", newline="\n")
             print(f"wrote {args.output}")

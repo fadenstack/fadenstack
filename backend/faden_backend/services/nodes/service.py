@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import logging
 import secrets
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, NamedTuple
@@ -39,6 +41,18 @@ from faden_backend.services.llm.monitoring import (
 from faden_backend.services.nodes import payload_secrets
 from faden_backend.services.nodes.wakeup import get_command_notifier
 from faden_backend.services.nodes.auth import constant_time_equal, hash_with_pepper, random_secret
+from faden_backend.services.nodes.this_host import (
+    LOOPBACK_REFUSED,
+    MARK,
+    TOKEN_PREFIX,
+    HostRefusedError,
+    is_loopback,
+    is_reserved,
+    is_this_host,
+    loopback_refused,
+    marked,
+    moves_across_loopback,
+)
 
 
 #: A command in one of these is over, whatever its agent says next.
@@ -59,6 +73,29 @@ class DispatchClaim(NamedTuple):
 
     command_id: uuid.UUID
     dispatched_at: datetime | None
+
+
+#: When a machine's ignored address was last logged: (agent id, address) -> time.
+_IGNORED_LOGGED: dict[tuple[str, str], float] = {}
+_IGNORED_EVERY_S = 3600.0
+
+
+def _first_in_a_while(agent_id: str, host: str) -> bool:
+    """Whether to log that *agent_id*'s *host* is ignored: once an hour for each address it reports.
+
+    Keyed by both, so a machine that alternates between two addresses is not logged at every heartbeat;
+    at most 1024 entries, the oldest going first (ASVS 5.0 V16.3.1: logs say what happened without flooding).
+    """
+    now = time.monotonic()
+    key = (agent_id, host)
+    last = _IGNORED_LOGGED.get(key)
+    if last is not None and now - last < _IGNORED_EVERY_S:
+        return False
+    _IGNORED_LOGGED.pop(key, None)  # re-added last: the dict's order is the order of logging
+    while len(_IGNORED_LOGGED) >= 1024:
+        del _IGNORED_LOGGED[next(iter(_IGNORED_LOGGED))]
+    _IGNORED_LOGGED[key] = now
+    return True
 
 
 class NodeControlService:
@@ -125,8 +162,10 @@ class NodeControlService:
         *,
         issued_by: uuid.UUID | None,
         note: str | None,
+        this_host: bool = False,
     ) -> dict[str, Any]:
-        plain = random_secret(24)
+        """A one-time token; *this_host* makes one for the machine this server runs on (``this_host``)."""
+        plain = (TOKEN_PREFIX if this_host else "") + random_secret(24)
         token_hash = self._hash(plain)
         expires_at = datetime.now(tz=UTC) + timedelta(minutes=self._enrollment_ttl_minutes)
         row = await self._dao.create_enrollment_token(
@@ -159,7 +198,9 @@ class NodeControlService:
             raise PermissionError("Enrollment token is invalid or expired.")
 
         node, payload = await self._provision_node(
-            agent_id=agent_id, host=host, capabilities=capabilities, version=version
+            agent_id=agent_id, host=host, capabilities=capabilities, version=version,
+            # The hash above covers the whole token: only the server can have put this in front.
+            this_host=enrollment_token.startswith(TOKEN_PREFIX),
         )
         await self._dao.record_enrollment_token_node(token_id, node_id=node.id)
         return payload
@@ -171,6 +212,7 @@ class NodeControlService:
         host: str,
         capabilities: dict[str, Any],
         version: str | None,
+        this_host: bool = False,
     ) -> tuple[InfraNode, dict[str, Any]]:
         """Upsert the node and mint it a credential.
 
@@ -179,7 +221,16 @@ class NodeControlService:
         only in how the human authorised it, never in what the machine ends up
         holding, so this is deliberately the single place a node credential is
         created.
+
+        *this_host* marks the machine as the one this server runs on. A join
+        without it takes the mark away: an agent id is no proof of a machine.
+
+        Raises:
+            PermissionError: the machine reports a name of this server's own host, or loopback without a token
+                made for this host.
         """
+        await self._refuse_reserved(host)
+        self._refuse_loopback(host, this_host=this_host)
         node = await self._dao.get_node_by_agent_id(agent_id)
         if node is None:
             node = await self._dao.create_node(
@@ -187,8 +238,10 @@ class NodeControlService:
                 host=host,
                 version=version,
                 capabilities_json=capabilities,
+                labels_json=marked(None, this_host=this_host),
             )
         else:
+            node.labels_json = marked(node.labels_json, this_host=this_host)
             node.host = host
             node.version = version
             node.capabilities_json = capabilities
@@ -203,6 +256,7 @@ class NodeControlService:
             if revoked or closed:
                 await get_command_notifier().notify(self._dao.session, node.id)
 
+        self._warn_of_loopback(node)
         credential_id = uuid.uuid4()
         secret = random_secret(32)
         await self._dao.create_credential(
@@ -219,6 +273,16 @@ class NodeControlService:
             "status": node.status,
             "host": node.host,
         }
+
+    @staticmethod
+    def _warn_of_loopback(node: InfraNode) -> None:
+        """Say so when a machine is at an address that means another machine to every container."""
+        if is_loopback(node.host) and not is_this_host(node):
+            log.warning(
+                "%s offers its models at %s, which this server cannot reach. If the server runs on that machine (a "
+                "Mac), join it with `faden deploy --local-node`; else give its agent the machine's own address.",
+                node.agent_id, node.host,
+            )
 
     # -- join requests: the machine asks, a human approves ----------
     #
@@ -253,6 +317,21 @@ class NodeControlService:
                 return code
         raise RuntimeError("Could not allocate a join code; too many are live.")
 
+    @staticmethod
+    def _refuse_loopback(host: str, *, this_host: bool) -> None:
+        """Raise ``HostRefusedError`` for a machine at loopback this server could not reach (``loopback_refused``)."""
+        if loopback_refused(host, this_host=this_host):
+            raise HostRefusedError(LOOPBACK_REFUSED)
+
+    @staticmethod
+    async def _refuse_reserved(host: str) -> None:
+        """Raise ``PermissionError`` for a host no machine may report (ASVS 5.0 V2.2.1, V8.3.1)."""
+        if await asyncio.to_thread(is_reserved, host):
+            raise HostRefusedError(
+                "The address is this server's own host, or no address this server accepts: "
+                "a machine joins with an address of its own.",
+            )
+
     async def request_join(
         self,
         *,
@@ -270,9 +349,14 @@ class NodeControlService:
         for one box and no way to tell which to approve.
 
         Raises:
-            PermissionError: the queue is full, or this source already has
-                more live requests than it should.
+            PermissionError: the machine reports a name of this server's own
+                host, no address or loopback, the queue is full, or this source
+                already has more live requests than it should.
         """
+        # Refused here, not only at collect after an administrator approved it (ASVS 5.0 V8.3.1). A join
+        # code never marks a machine as this host: only a token made for it does.
+        await self._refuse_reserved(host)
+        self._refuse_loopback(host, this_host=False)
         existing = await self._dao.find_pending_join_request_by_agent(agent_id)
         if existing is not None:
             # The caller cannot prove it is the original requester, so it does
@@ -741,7 +825,27 @@ class NodeControlService:
         # the row offline for as long as the stream lived. Read them first.
         await self._dao.session.refresh(node, attribute_names=["status", "maintenance_mode", "draining"])
         if host and host != node.host:
-            node.host = host
+            if await asyncio.to_thread(is_reserved, host):
+                if _first_in_a_while(str(node.agent_id), host):  # each heartbeat would say it again
+                    log.warning("%s reports %r, this server's own host or no address, as its address: "
+                                "ignored. Set this machine's own address (FADEN_NODE_AGENT_ADVERTISE_HOST).",
+                                node.agent_id, host)
+            elif moves_across_loopback(node, host):
+                if _first_in_a_while(str(node.agent_id), host):
+                    log.warning("%s joined as this server's own machine at %s and now reports %r: ignored. "
+                                "A heartbeat does not change whether the server reaches it at loopback; "
+                                "join it again with `faden deploy --local-node`.",
+                                node.agent_id, node.host, host)
+            elif loopback_refused(host, this_host=(node.labels_json or {}).get(MARK) is True):
+                # As at the join: the containers would dial themselves there.
+                if _first_in_a_while(str(node.agent_id), host):
+                    log.warning("%s reports %r, a loopback address this server's containers cannot reach it at: "
+                                "ignored. If this server runs on that machine, join it with `faden deploy "
+                                "--local-node`; else set this machine's own address (FADEN_NODE_AGENT_ADVERTISE_HOST).",
+                                node.agent_id, host)
+            else:
+                node.host = host
+                self._warn_of_loopback(node)
         if capabilities is not None:
             capabilities = self._merge_projected_capabilities(node, capabilities)
         was_offline = node.status == NodeHealthStatus.OFFLINE

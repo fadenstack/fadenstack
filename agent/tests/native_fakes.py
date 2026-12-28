@@ -2,7 +2,7 @@
 
 The runtime has the C1 layout (``runtime/{python,venv,RUNTIME-MANIFEST.json}``);
 its ``venv/bin/vllm`` runs ``fake_vllm.py`` with the test's own Python. The
-fake serves ``/v1/models`` and starts two children, one of which ignores
+fake serves ``/v1/models`` on its Unix socket and starts two children, one of which ignores
 SIGTERM, so a stop must take the whole tree.
 """
 
@@ -21,12 +21,13 @@ from pathlib import Path
 
 FAKE_VLLM = textwrap.dedent(
     '''
-    import http.server, json, os, signal, subprocess, sys, time
+    import http.server, json, os, signal, socketserver, subprocess, sys, time
     import re
 
     args = sys.argv[1:]
     assert args[0] == "serve", args
-    port = int(args[args.index("--port") + 1])
+    uds = args[args.index("--uds") + 1]
+    assert "--port" not in args and "--host" not in args, args
     served = args[args.index("--served-model-name") + 1]
     mode = os.environ.get("VLLM_FAKE_MODE", "ok")
     home = os.environ["HOME"]
@@ -49,9 +50,9 @@ FAKE_VLLM = textwrap.dedent(
             source, key = "file", int(text)
         else:
             source, key = "inline", config["key"]
-        with open(os.path.join(home, f"wm-{port}.json"), "w") as fh:
+        with open(os.path.join(home, "wm.json"), "w") as fh:
             json.dump({"key_source": source, "key": key}, fh)
-    with open(os.path.join(home, f"env-{port}.json"), "w") as fh:
+    with open(os.path.join(home, "env.json"), "w") as fh:
         json.dump(dict(os.environ), fh)
     # What a hostile worker would try: the agent's state beside the native root.
     state = os.path.join(home, "..", "..", "..", "state.json")
@@ -72,7 +73,7 @@ FAKE_VLLM = textwrap.dedent(
         probe["signal_agent"] = "ok"
     except OSError as exc:
         probe["signal_agent"] = f"denied: {exc.strerror}"
-    with open(os.path.join(home, f"probe-{port}.json"), "w") as fh:
+    with open(os.path.join(home, "probe.json"), "w") as fh:
         json.dump(probe, fh)
     print("INFO fake vllm starting", flush=True)
     if mode == "refuse":
@@ -93,7 +94,7 @@ FAKE_VLLM = textwrap.dedent(
     if os.environ.get("VLLM_FAKE_SETSID") == "late":
         # Waits for the leader to die, then detaches a helper into a session of its own
         # and exits: the helper was never a descendant any watcher pass could see.
-        late = os.path.join(home, f"late-{port}.txt")
+        late = os.path.join(home, "late.txt")
         kids.append(subprocess.Popen([sys.executable, "-c", (
             "import os, subprocess, sys, time\\n"
             "parent = os.getppid()\\n"
@@ -101,7 +102,7 @@ FAKE_VLLM = textwrap.dedent(
             "h = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], start_new_session=True)\\n"
             f"open({late!r}, 'w').write(str(h.pid))\\n"
         )]))
-    with open(os.path.join(home, f"kids-{port}.txt"), "w") as fh:
+    with open(os.path.join(home, "kids.txt"), "w") as fh:
         fh.write(" ".join(str(k.pid) for k in kids))
     if mode == "never":
         time.sleep(600)
@@ -119,7 +120,7 @@ FAKE_VLLM = textwrap.dedent(
             pass
 
     time.sleep(0.3)
-    http.server.HTTPServer(("127.0.0.1", port), H).serve_forever()
+    socketserver.ThreadingUnixStreamServer(uds, H).serve_forever()
     '''
 )
 

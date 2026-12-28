@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 from faden_gateway.db.dao.gateway_dao import GatewayDAO
 from faden_gateway.db.models.gateway import ExecutionMode, ToolRealm
+from faden_gateway.services.gateway import governance as gov
 from faden_gateway.services.gateway import tool_classes
 from faden_gateway.services.gateway.mcp_client import MCPClient
 from faden_gateway.services.gateway.mcp_tool_cache import MCP_TOOL_PREFIX, MCPToolCache
@@ -51,23 +53,39 @@ def _classify(
     raw_tools: list[dict[str, Any]],
     tool_mode: tool_classes.EffectiveMode | None,
     rules: tuple[tool_classes.ClassRule, ...],
+    tool_rules: Sequence[gov.Rule] = (),
 ) -> Any:
-    """``tool_id -> the class fields of its entry`` (and what the mode does with it)."""
+    """``tool_id -> the class fields of its entry`` (and what the mode does with it).
+
+    What the mode does is what a call would meet (``tool_classes.permit``): a tool an admin's ``allow`` rule
+    lifts shows as running, with that rule named, unless a deny or an "Ask first" rule also matches it
+    (*tool_rules*: the tenant's and the person's own, as a chat reads them). An agent's own rules count in
+    that agent's requests only, so this list, which has no agent, leaves them out.
+    """
+    check = gov.ToolRuleCheck(tool_rules)
     classifier = tool_classes.Classifier(
         rules=rules,
         annotations={t["tool_id"]: t["annotations"] for t in raw_tools if t.get("annotations")},
+        allows=check.allows(),
     )
 
     def fields(tool_id: str) -> dict[str, Any]:
         tool = classifier.classify(tool_id)
         out = tool.as_dict()
         if tool_mode is not None:
-            decision = tool_classes.decide(tool_mode.mode, tool)
+            found = tool_classes.permit(tool_mode.mode, classifier, tool_id)
+            decision, lifted = found.decision, found.lifted_by
+            stricter = check.match(tool_id)
+            if lifted is not None and stricter is not None and stricter.action != "allow":
+                decision, lifted = tool_classes.decide(tool_mode.mode, tool), None
             out["mode_decision"] = decision.value
-            out["mode_reason"] = (
-                None if decision is tool_classes.Decision.RUN
-                else tool_classes.reason(tool_mode.mode, decision)
-            )
+            if lifted is not None:
+                out["mode_reason"] = f'Runs without asking: administrator rule "{lifted.pattern}" (allow).'
+            else:
+                out["mode_reason"] = (
+                    None if decision is tool_classes.Decision.RUN
+                    else tool_classes.reason(tool_mode.mode, decision)
+                )
         return out
 
     return fields
@@ -101,6 +119,7 @@ class ToolAvailabilityService:
         execution_mode: str = ExecutionMode.SERVER_ONLY,
         tool_mode: tool_classes.EffectiveMode | None = None,
         class_rules: tuple[tool_classes.ClassRule, ...] = (),
+        tool_rules: Sequence[gov.Rule] = (),
     ) -> ToolAvailabilityResponse:
         """Return the global tool catalog without requiring a session.
 
@@ -112,7 +131,7 @@ class ToolAvailabilityService:
         allowed_realms = _MODE_ALLOWED_REALMS.get(mode_str, set())
 
         raw_tools = await self._gather_tools(tenant_id, session_id=None)
-        classify = _classify(raw_tools, tool_mode, class_rules)
+        classify = _classify(raw_tools, tool_mode, class_rules, tool_rules)
 
         entries: list[ToolAvailabilityDTO] = []
         for tool in raw_tools:
@@ -167,6 +186,7 @@ class ToolAvailabilityService:
         mcp_catalog: list[dict[str, Any]] | None = None,
         tool_mode: tool_classes.EffectiveMode | None = None,
         class_rules: tuple[tool_classes.ClassRule, ...] = (),
+        tool_rules: Sequence[gov.Rule] = (),
     ) -> ToolAvailabilityResponse:
         """Return the merged effective tool catalog for a session.
 
@@ -193,7 +213,7 @@ class ToolAvailabilityService:
 
         # 5. Compute effective state for each tool
         allowed_realms = _MODE_ALLOWED_REALMS.get(mode_str, set())
-        classify = _classify(raw_tools, tool_mode, class_rules)
+        classify = _classify(raw_tools, tool_mode, class_rules, tool_rules)
         entries: list[ToolAvailabilityDTO] = []
 
         for tool in raw_tools:

@@ -294,6 +294,7 @@ def up(
     timeout: int = 0,
     force_recreate: bool = False,
     no_deps: bool = False,
+    reads_keys: bool = True,
 ) -> int:
     """Run ``docker compose up``.
 
@@ -305,9 +306,11 @@ def up(
     *no_deps* starts only *services*, not what they depend on.
 
     A key the services cannot start without, missing from .env, stops it before compose runs, as compose
-    itself did while the keys were environment (``${NAME:?...}``).
+    itself did while the keys were environment (``${NAME:?...}``). *reads_keys*: False for *services* that
+    read none of the keys' files (PostgreSQL, for the key check of ``faden upgrade``): a missing key does not
+    stop them, and the upgrade writes it after that check.
     """
-    if missing := ctx.write_secret_files():
+    if (missing := ctx.write_secret_files()) and reads_keys:
         error(
             f"Not set in .env: {', '.join(missing)}. The services cannot start without them; "
             f"{_missing_hint(ctx, missing)}"
@@ -339,7 +342,97 @@ def up(
     if services:
         cmd.extend(services)
     result = _run(cmd, stream=True)
-    return result.returncode
+    tokens = _recreate_for_new_tokens(
+        ctx, services=services, recreated=force_recreate, waited=wait, failed=bool(result.returncode),
+        timeout=timeout,
+    )
+    return result.returncode or tokens
+
+
+#: A gate runs in its service's network (network_mode: service:<name>). Recreated alone, the service leaves
+#: its gate in the removed container's network, where Docker cannot start it again: the gate goes along.
+GATES: dict[str, str] = {"loki": "loki-gate", "prometheus": "prometheus-gate", "grafana": "grafana-gate"}
+
+
+#: Run the release's code against its database. After a failed up the one running can be the release before,
+#: kept because its migrator failed: recreated with --no-deps it would start the new code on the old schema.
+HELD_AFTER_FAILED_UP: frozenset[str] = frozenset({"faden-backend", "faden-backend-worker"})
+
+
+def _recreate_for_new_tokens(
+    ctx: ComposeContext,
+    *,
+    services: list[str] | None,
+    recreated: bool,
+    waited: bool = False,
+    failed: bool = False,
+    timeout: int = 0,
+) -> int:
+    """Recreate the services a changed token has not reached yet (core/secret_files.py, TOKEN_USERS).
+
+    Compose recreates a service whose configuration changed. A new token is the same file with another
+    content, so ``up`` alone left the gates checking the old token and the services sending it. What could not
+    be recreated stays noted, and is named.
+
+    After an up that *failed* too, so that a replaced token, perhaps one that leaked, stops opening Loki and
+    Prometheus; except the backend and its worker (:data:`HELD_AFTER_FAILED_UP`). The next up that finishes
+    recreates them.
+    """
+    from faden_cli.core import secret_files  # noqa: PLC0415
+
+    if ctx.project_dir is None:
+        return 0
+    project = Path(str(ctx.project_dir))
+    pending = secret_files.pending_recreate(project)
+    pending = [name for name in pending if services is None or name in services]
+    if recreated and waited and not failed:  # --force-recreate --wait: up just did it, and they are healthy
+        secret_files.mark_recreated(project, pending)
+        return 0
+    held = [name for name in pending if failed and name in HELD_AFTER_FAILED_UP]
+    code = _recreate(ctx, project, [name for name in pending if name not in held], timeout=timeout)
+    if held:
+        warning(f"{', '.join(held)} keep the old token: faden up did not finish. Once the gates have the new "
+                "one, they refuse it, until the next faden up that finishes recreates them.")
+    return code
+
+
+def _recreate(ctx: ComposeContext, project: Path, due: list[str], *, timeout: int = 0) -> int:
+    """Recreate *due* (and the gate of each), then strike them from the note; name them when that fails.
+
+    Struck once they run and are healthy, within *timeout* seconds (:data:`HEALTHY_WITHIN` for 0). A gate is
+    healthy once nginx listens: one that refuses its new token stops, and stays noted.
+    """
+    from faden_cli.core import secret_files  # noqa: PLC0415
+
+    if not due:
+        return 0
+    active = set(service_names(ctx))
+    if not active:
+        warning(f"Could not list the services. Not recreated for the new token: {', '.join(due)}. Until they "
+                "are, the gates still accept the old token. The next faden up that finishes recreates them.")
+        return 1
+    rows = ps(ctx)
+    # A gate that has no container gets none: a development stack starts no grafana-gate, its Grafana takes
+    # the gate's port (docker-compose.dev-infra.yaml).
+    gates = active & ({row.service for row in rows} or active)
+    targets = [name for name in due if name in active]
+    targets += [GATES[name] for name in targets if GATES.get(name) in gates and GATES[name] not in targets]
+    if targets:
+        info(f"A token changed: recreating {', '.join(targets)}, so they use the new one.")
+        waits = ["--wait", f"--wait-timeout={timeout or HEALTHY_WITHIN}"]
+        cmd = [*ctx.base_cmd(), "up", "-d", *waits, "--no-deps", "--force-recreate", *targets]
+        result = _run(cmd, stream=True)
+        if result.returncode != 0:
+            sick = [f"{row.service} ({row.health or row.state})" for row in ps(ctx) if row.service in targets
+                    and (row.state != "running" or row.health in ("unhealthy", "starting"))]
+            warning(f"Recreating for the new token did not finish: {', '.join(targets)}. "
+                    + (f"Not running and healthy: {', '.join(sick)}. " if sick else "")
+                    + "A gate not recreated still accepts the old token; one that stopped refuses every "
+                    "request. The next faden up that finishes recreates them.")
+            return result.returncode
+    # A service of a module that is off starts with the files as they are, whenever it starts.
+    secret_files.mark_recreated(project, due)
+    return 0
 
 
 def service_names(ctx: ComposeContext) -> list[str]:
@@ -549,12 +642,19 @@ def ps(ctx: ComposeContext) -> list[ComposeService]:
         return []
 
     services: list[ComposeService] = []
-    for line in result.stdout.strip().splitlines():
-        line = line.strip()
-        if not line:
+    found = result.stdout.strip()
+    # One object a line; an older Compose writes one array of them, read up to its end.
+    rows: list[object] = []
+    for line in [found] if found.startswith("[") else found.splitlines():
+        try:
+            parsed = _json.JSONDecoder().raw_decode(line.strip())[0] if line.strip() else []
+        except ValueError:
+            continue
+        rows.extend(parsed if isinstance(parsed, list) else [parsed])
+    for obj in rows:
+        if not isinstance(obj, dict):
             continue
         try:
-            obj = _json.loads(line)
             svc = ComposeService(
                 name=obj.get("Name", ""),
                 service=obj.get("Service", ""),

@@ -121,6 +121,21 @@ export interface MarketGpu {
   free_bytes: number | null;
 }
 
+/**
+ * The room the server's machine has left, where a new model lands on it
+ * (``drivers/ray/machine_caps.room_beside_server``).
+ */
+export interface BesideServer {
+  /** The machine's id. */
+  machine: string;
+  /** Accelerators' worth of memory the cap leaves after the models there, never below 0. */
+  room: number;
+  /** The most the server fills in for one copy: the engine's default share. */
+  default_share: number;
+  /** The least: with less room per copy the server fills nothing in and refuses. */
+  min_share: number;
+}
+
 export interface MarketCluster {
   environment_id: string;
   name: string;
@@ -132,6 +147,8 @@ export interface MarketCluster {
   accelerator: string | null;
   /** Set for a standalone (Mac) cluster. */
   metal?: Partial<MetalPlan> | null;
+  /** Set where a new model lands on the server's own machine and that machine has a cap. */
+  beside_server?: BesideServer | null;
 }
 
 export interface MarketList {

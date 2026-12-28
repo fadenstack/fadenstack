@@ -37,6 +37,11 @@ ist dasselbe.
 Die Maschine wird als **healthy** aufgeführt, und ihre Seite zeigt ihre GPUs. Als Nächstes: Nehmen Sie sie in einen
 [Cluster](clusters.md) auf.
 
+Um den Computer hinzuzufügen, auf dem der Server selbst läuft, führen Sie dort `faden deploy --local-node` aus (siehe
+[Server und Modelle auf einer Maschine](installing.md#server-and-models-on-one-machine)). Die Installationszeile aus
+**Maschine hinzufügen** wird dort abgelehnt, wenn der Agent eine Loopback-Adresse meldet, etwa 127.0.0.1 oder
+localhost.
+
 Ab 0.7.5 tritt eine Maschine unter einem Namen bei, der aus ihrer Maschinen-ID gebildet wird: `machine-` und zwölf
 Zeichen unter Linux, `mac-` und zwölf Zeichen auf einem Mac, etwa `mac-3f9a2c1b7d04`. Der Name enthält nichts vom
 Hostnamen der Maschine, der oft den Namen einer Person trägt. Ist in der Konfiguration des Agents eine Agent-ID
@@ -110,9 +115,15 @@ Systemdienst `com.fadenstack.agent`, ab dem Start des Macs und ohne dass jemand 
 | Was | Wo |
 |---|---|
 | Der Agent | `/Library/Fadenstack/agent/` und der Befehl `/usr/local/bin/faden-agent` |
+| Sein Name und sein Symbol in den **Systemeinstellungen**, ab Agent-Version 0.3.1 | `/Library/Fadenstack/Fadenstack Agent.app` |
 | Einstellungen | `/Library/Fadenstack/agent.env` |
 | Seine Identität und sein Zustand, nur für den Agent lesbar | `/var/db/fadenstack/agent/` |
 | Protokoll, vom System rotiert | `/var/log/fadenstack/agent.log` |
+
+In den **Systemeinstellungen** unter **Allgemein** > **Anmeldeobjekte & Erweiterungen** stehen der Agent und seine
+Paketfilter-Prüfung bei den Objekten, die im Hintergrund laufen dürfen: ab Agent-Version 0.3.1 als **Fadenstack Agent**,
+davor unter dem Firmennamen des Unterzeichners. Lassen Sie den Eintrag eingeschaltet. Ist er aus, startet macOS den
+Agent nicht.
 
 !!! warning "FileVault"
     Mit eingeschaltetem FileVault startet ein Mac, der unerwartet neu gestartet ist (etwa nach einem
@@ -155,8 +166,10 @@ und protokolliert in `/var/log/fadenstack/pf.log`. Schaltet jemand den Filter au
 etwa mit `sudo pfctl -d`, oder ändert die Regel, stellt der Job beides wieder her. Die Bereitstellung kann
 vorher schon stoppen.
 
-Solange die Regel nicht aktiv ist, stoppt der Agent die Bereitstellung und lehnt Starts ab. Zum Prüfen führen
-Sie `sudo faden-agent status` aus. Siehe
+Solange die Regel nicht aktiv ist, stoppt der Agent die Bereitstellung und lehnt Starts ab. War die letzte Prüfung
+des Jobs in Ordnung, liegt aber mehr als 30 Sekunden zurück, etwa auf einem ausgelasteten Mac, wartet der Agent bis
+zu einer weiteren Minute auf die nächste, bevor er die Bereitstellung stoppt. Zum Prüfen der Regel führen Sie
+`sudo faden-agent status` aus. Siehe
 [Wenn der Agent eine Bereitstellung stoppt](../administer/serve-on-a-mac.md#when-the-agent-stops-a-deployment).
 
 `sudo faden-agent uninstall` entfernt nur die eigenen Regeln und Tabellen des Agenten und beendet diesen Job. Der
@@ -166,17 +179,20 @@ Paketfilter ist dann wieder aus, sofern ihn nichts anderes eingeschaltet hält.
 
 Ein anderer Host, etwa ein Gateway oder Prometheus, erreicht die Ports 8100 bis 8999 und 9468 nur, wenn Sie ihn als
 Aufrufer hinzufügen. Damit kommt er nur durch den Paketfilter: Die Ports 8100 bis 8999 verlangen weiterhin gegenseitiges
-TLS mit dem Client-Zertifikat des Servers. Port 9468 liefert nur zusammengefasste Metriken, ohne Prompt-Text. Um
-Aufrufer hinzuzufügen, führen Sie auf dem Mac `sudo faden-agent join <server> --caller HOST` aus, mit einem `--caller`
+TLS mit dem Client-Zertifikat des Servers. Port 9468 liefert nur zusammengefasste Metriken, ohne Prompt-Text. Ab
+Agent-Version 0.3.1 verlangt er das Token dieser Installation, `FADEN_BACKEND_NATIVE_METRICS_TOKEN` in
+`~/fadenstack/.env`. Der Prometheus des Servers legt es vor. Ein eigener Prometheus braucht es als Bearer-Token unter
+`authorization`. Um Aufrufer hinzuzufügen, führen Sie auf dem Mac `sudo faden-agent join <server> --caller HOST` aus, mit einem `--caller`
 pro Host. Jeder Beitritt ersetzt die Liste. Geben Sie also jedes Mal alle zusätzlichen Aufrufer an. Ein Beitritt ohne
 `--caller` oder eine erneut ausgeführte Installationszeile entfernt alle zusätzlichen Aufrufer. Stoppen Sie vorher die
 Bereitstellungen, wie die Warnung oben sagt.
 
-Auf dem Mac selbst antwortet die Engine auf einem Loopback-Port ohne Anmeldung. Dieser Port ist der Port der
-Bereitstellung plus 20000, zum Beispiel 28100. Andere Maschinen erreichen ihn nicht. Wer aber ein Konto auf diesem
-Mac hat, kann das Modell direkt nutzen. Diese Anfragen umgehen die Anmeldung am Gateway, seine Richtlinien, Limits,
-[Prüfungen zur KI-Kennzeichnung und Belege](../administer/content-marking.md). Sie fehlen im Anfrageprotokoll und in
-den Zahlen unter **Nutzung**. Geben Sie Konten auf diesem Mac nur den Personen, die ihn verwalten.
+Ab Agent-Version 0.3.1 hat die Engine auf dem Mac selbst keinen Netzwerk-Port. Sie antwortet auf einem Unix-Socket in
+einem Ordner, den nur das Konto des Agenten öffnen kann. Andere Konten auf diesem Mac, Container und Webseiten erreichen
+das Modell darüber nicht. Ein Administrator des Macs kann weiterhin das Konto des Agenten annehmen und das Modell direkt
+nutzen. Solche Anfragen umgehen die Anmeldung am Gateway, seine Richtlinien, Limits,
+[Prüfungen zur KI-Kennzeichnung und Belege](../administer/content-marking.md) und fehlen im Anfrageprotokoll und in den
+Zahlen unter **Nutzung**. Machen Sie nur die Personen zu Administratoren dieses Macs, die ihn verwalten.
 
 Zu einem Mac mini als dauerhaft laufendem Knoten (FileVault, Energieeinstellungen, Netzwerk, Modellspeicher) siehe
 [Modelle auf einem Mac bereitstellen](../administer/serve-on-a-mac.md#a-mac-mini-as-a-dedicated-node).
@@ -345,6 +361,7 @@ erneut auf ihr aus; sie stellt dann wie beim ersten Mal eine Beitrittsanfrage.
 | **`ERROR: on a Mac the agent installs as a system service. Run this with sudo`** | Führen Sie die Zeile so aus, wie die Konsole sie anzeigt, mit `sudo`, als Benutzer, der `sudo` verwenden darf. |
 | **`… _fadenagent … Refusing to continue`** auf einem Mac | Es gibt ein Konto dieses Namens, das Fadenstack nicht angelegt hat oder das sich seitdem verändert hat. Es wurde nichts geändert; fragen Sie, wer den Mac verwaltet. |
 | Die Maschine erscheint nie zur Genehmigung | Eine Anfrage läuft ab, wenn sie niemand rechtzeitig genehmigt; führen Sie die Zeile erneut aus, um einen neuen Code zu erhalten. Kann die Maschine den Server überhaupt nicht erreichen, meldet das Installationsprogramm `could not reach` mit der Adresse: Wählen Sie in **Maschine hinzufügen** eine andere Adresse. |
+| Das Installationsprogramm bricht mit **`Enrollment refused (403): …`** oder nur mit einer 403 ab | Die Maschine meldet eine Loopback-Adresse, etwa 127.0.0.1 oder localhost. Ist es der Computer, auf dem der Server läuft, fügen Sie ihn mit `faden deploy --local-node` hinzu. |
 | Die Maschine ist beigetreten, zeigt aber keine GPU | Der Treiber funktioniert in Ihrer Shell, aber nicht für den Dienst. Prüfen Sie, ob `nvidia-smi` in einem Standardpfad liegt und ob der Dienst den Agent ausführt, den Sie installiert haben: `sudo systemctl show faden-agent -p ExecStart` (oder `systemctl --user show faden-agent -p ExecStart`). |
 | Systemaktualisierungen schlägt fehl und nennt `sudo faden-agent init` | Führen Sie es einmal auf dieser Maschine aus und versuchen Sie es erneut. Ein Update des Agents führt es nicht aus. |
 | `sudo faden-agent init` lehnt wegen `/opt` ab | Ein anderer Benutzer als root darf `/opt` oder einen Ordner darüber ändern. Sorgen Sie dafür, dass nur root sie ändern darf, und führen Sie init erneut aus. |

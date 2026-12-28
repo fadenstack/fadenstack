@@ -49,6 +49,8 @@ ob die Ports frei sind, die die Installation nach außen öffnet.
 | Tracing | Speicherplatz für den Trace-Speicher |
 
 Um die Dienste nach einer Änderung der Hardware neu zu bemessen, führen Sie `faden tune` und danach `faden up` aus.
+Auch `faden module enable` und `faden module disable` bemessen sie neu und melden, wenn der Arbeitsspeicher für das
+Eingeschaltete nicht reicht; `faden up` wendet es dann an.
 
 PII kann eine kompatible lokale NVIDIA-GPU oder ohne GPU die CPU verwenden. Die CPU-Verarbeitung ist bei
 gleichzeitigen Anfragen und langen Dokumenten langsamer. `faden doctor` zeigt Kompatibilität und CPU-Kapazität.

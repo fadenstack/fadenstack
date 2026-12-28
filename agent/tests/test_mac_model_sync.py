@@ -584,9 +584,12 @@ async def test_a_stop_is_not_blocked_by_a_sync_holding_the_model_lock(tmp_path: 
     snap = root / DIR / "snapshots" / COMMIT
     snap.mkdir(parents=True)
     spec = SimpleNamespace(snapshot=snap.resolve())
+
+    async def no_wait() -> None: ...
+
     mgr = SimpleNamespace(
         _model_root=root, _sandbox_config_error=None, _sandbox_wanted=False, _sandbox_available=True,
-        _lock=asyncio.Lock(),
+        _lock=asyncio.Lock(), _wait_for_late_packet_filter=no_wait,
     )
     from faden_agent.native import manager as nm
 

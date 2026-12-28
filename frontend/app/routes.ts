@@ -41,6 +41,8 @@ export default [
   layout("routes/account.tsx", [
     // Everyone's own usage of the models, its limits and who may see it.
     route("/usage", "pages/usage/MyUsagePage.tsx"),
+    // Everyone's own tool rules: ask first or switch a tool off (never allow).
+    route("/my-tool-rules", "pages/account/MyToolRulesPage.tsx"),
   ]),
   layout("routes/admin.tsx", [
     route("/admin", "pages/admin/AdminRouteRedirectPage.tsx"),
@@ -97,6 +99,8 @@ export default [
     ]),
     // Security map
     route("/admin/security-map", "pages/admin/SecurityMapPage.tsx"),
+    // The server's certificate authority, to install on devices
+    route("/admin/server-certificate", "pages/admin/ServerCertificatePage.tsx"),
     // Observability dashboard (cost, usage, performance)
     route("/admin/observability", "pages/admin/observability/ObservabilityPage.tsx"),
     // Usage for teams, agents, models and providers (usage:read)

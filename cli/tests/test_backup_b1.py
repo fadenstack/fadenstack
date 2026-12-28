@@ -138,7 +138,7 @@ def test_env_saved_to_a_new_file_readable_by_the_owner_only(
     assert events[0]["metadata"]["saved"] is True and events[0]["metadata"]["encrypted"] is False
 
     again = CliRunner().invoke(backup_command.backup_cmd, ["env", str(folder), "--output", str(target)])
-    assert again.exit_code == 1 and "exists already" in again.output
+    assert again.exit_code == 1 and "exists already" in " ".join(again.output.split())
     assert target.read_text(encoding="utf-8") == ENV, "an existing file is never replaced"
 
 
@@ -175,7 +175,8 @@ def test_env_records_a_save_once_it_is_written(
         backup_command.backup_cmd, ["env", str(folder), "--output", str(tmp_path / "env.txt")],
     )
 
-    assert result.exit_code == 1 and "could not be written" in result.output
+    # Folded: without a terminal, rich wraps at 80 columns, also inside a message.
+    assert result.exit_code == 1 and "could not be written" in " ".join(result.output.split())
     assert [e["metadata"]["saved"] for e in events] == [False], "read, and not saved"
 
 
@@ -203,13 +204,13 @@ def test_env_refuses_a_folder_that_is_no_backup_and_a_wrong_key(
     plain = tmp_path / "plain"
     plain.mkdir()
     no_backup = CliRunner().invoke(backup_command.backup_cmd, ["env", str(plain)])
-    assert no_backup.exit_code == 1 and "is not a backup" in no_backup.output
+    assert no_backup.exit_code == 1 and "is not a backup" in " ".join(no_backup.output.split())
 
     wrong = CliRunner().invoke(
         backup_command.backup_cmd, ["env", str(folder)],
         input="\n".join([RecoveryKey.generate().secret] * 3) + "\n",
     )
-    assert wrong.exit_code == 1 and "does not open with that key" in wrong.output
+    assert wrong.exit_code == 1 and "does not open with that key" in " ".join(wrong.output.split())
     assert events == [], "nothing read, nothing recorded"
 
 
@@ -220,7 +221,7 @@ def test_env_of_a_backup_without_one(
     (folder / ".env.bak").unlink()
     monkeypatch.setattr(backup_command, "load_config", lambda: _Config(tmp_path / "fadenstack"))
     result = CliRunner().invoke(backup_command.backup_cmd, ["env", str(folder)])
-    assert result.exit_code == 1 and "holds no .env" in result.output
+    assert result.exit_code == 1 and "holds no .env" in " ".join(result.output.split())
     assert events == []
 
 
@@ -353,8 +354,11 @@ def test_a_real_signal_to_a_waiting_restore_leaves_no_copy(
     folder = tmp_path / backup_crypto.RESTORE_OPENED
     ready = tmp_path / "ready"
     script = textwrap.dedent(f"""
-        import sys, time
+        import signal, sys, time
         from pathlib import Path
+        # As started from a terminal: a test run started with nohup, say, passes its ignored signals on.
+        for sig in (signal.SIGHUP, signal.SIGTERM):
+            signal.signal(sig, signal.SIG_DFL)
         from faden_cli.core import backup_crypto
         folder = backup_crypto.claim_opened(Path({str(tmp_path)!r}))
         (folder / "backup").mkdir()
@@ -369,7 +373,7 @@ def test_a_real_signal_to_a_waiting_restore_leaves_no_copy(
                 break
             time.sleep(0.05)
         assert ready.exists(), "the stand-in restore started"
-        proc.send_signal(getattr(signal, name))
+        _KILL(proc.pid, getattr(signal, name))  # the real kill, whatever this process has patched
         code = proc.wait(timeout=20)
     finally:
         proc.kill()

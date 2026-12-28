@@ -195,6 +195,12 @@ class LokiUpstreamError(Exception):
         super().__init__(message)
 
 
+def loki_headers() -> dict[str, str]:
+    """What every request to Loki carries: the token its gate asks for (``loki_token``), if one is set."""
+    token = settings.loki_token.strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 def _loki_http_url(path: str) -> str:
     return f"{settings.loki_base_url.rstrip('/')}{path}"
 
@@ -496,7 +502,7 @@ async def _request_loki_json(
 ) -> dict[str, Any]:
     url = _loki_http_url(path)
     try:
-        response = await _get_loki_client().get(url, params=params, timeout=timeout)
+        response = await _get_loki_client().get(url, params=params, timeout=timeout, headers=loki_headers())
     except httpx.TimeoutException as exc:
         raise LokiUpstreamError("Loki request timed out.") from exc
     except httpx.HTTPError as exc:
@@ -760,7 +766,9 @@ async def tail_logs(
     ws_url = _loki_ws_url("/loki/api/v1/tail", {"query": sent})
     watch: asyncio.Task[None] | None = None
     try:
-        async with websockets.connect(ws_url, ping_interval=20, ping_timeout=20) as loki_ws:
+        async with websockets.connect(
+            ws_url, ping_interval=20, ping_timeout=20, additional_headers=loki_headers() or None,
+        ) as loki_ws:
             watch = asyncio.create_task(_ws_recheck(websocket, token, loki_ws, with_audit=with_audit))
             async for message in loki_ws:
                 text = message.decode("utf-8", errors="replace") if isinstance(message, bytes) else message
