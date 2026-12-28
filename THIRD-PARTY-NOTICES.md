@@ -102,8 +102,15 @@ contributors, MIT License; the full text is `docs/theme/assets/licenses/zensical
 - **The console API and gateway images** contain lxml 6.2.1, which links GNU libiconv 1.18 (LGPL-2.1-or-later)
   statically. The sources are [libiconv 1.18](https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.18.tar.gz) and
   [the source archive of lxml 6.2.1](https://files.pythonhosted.org/packages/7c/b6/bf9f4746ced527642368ca56a9afe7f8c640fbf672c0f3d64d90f3d4a11f/lxml-6.2.1.tar.gz).
-- **The provenance image and the `-cpu` and `-gpu` PII images** contain libgomp from GCC 8.5.0, which torch brings. It
-  is under GPL-3.0-or-later with the GCC Runtime Library Exception; source: [GCC](https://gcc.gnu.org/).
+- **The provenance image and the `-cpu` and `-gpu` PII images** contain libgomp, which torch brings. It is under
+  GPL-3.0-or-later with the GCC Runtime Library Exception; source: [GCC](https://gcc.gnu.org/). The linux/amd64
+  images have libgomp from GCC 8.5.0. The linux/arm64 images (provenance and `-cpu` PII) have libgomp from GCC 13.3.0.
+  Their torch also brings libgfortran from GCC 8.5.0 (AlmaLinux 8.10 package build 8.5.0-28.el8_10.alma.1), under the
+  same licence and with the same source.
+- **The provenance image for linux/arm64** contains the dynamic loader of the GNU C Library 2.28 (AlmaLinux 8 package
+  build 2.28-251.el8_10.40), which torchvision brings. It is under LGPL-2.1-or-later. The sources are
+  [glibc 2.28](https://ftp.gnu.org/gnu/glibc/glibc-2.28.tar.xz) and
+  [the AlmaLinux source package](https://vault.almalinux.org/8.10/BaseOS/Source/Packages/glibc-2.28-251.el8_10.40.src.rpm).
 - **The PII images** (`ghcr.io/fadenstack/pii`) contain spaCy's language packages, unchanged, with their licence
   files and the licences of the data they were trained on (`*.dist-info/LICENSE`, `LICENSES_SOURCES`). The standard
   image has `en_core_web_lg` 3.8.0. The images with tags ending in `-cpu` and `-gpu` have `en_core_web_sm`,
