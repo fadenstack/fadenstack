@@ -23,10 +23,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
 from faden_backend.db.dao.container_registry_dao import ContainerRegistryDAO
-from faden_backend.db.models.containers import AuditEvent, AuditResult, ContainerClass, ContainerPolicy
+from faden_backend.db.models.containers import AuditEvent, ContainerClass, ContainerPolicy
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services.docker import recreate
-from faden_backend.web.api.admin.dependencies import get_docker, get_root_mode_active
+from faden_backend.web.api.admin.dependencies import get_docker
 
 OLD_ID = "a" * 64
 NEW_ID = "b" * 64
@@ -301,34 +301,6 @@ async def test_a_locked_container_is_not_edited(
     r = await client.put(app.url_path_for("update_container", container_id=OLD_ID), json=_edited())
     assert r.status_code == status.HTTP_403_FORBIDDEN
     docker.create_from_config.assert_not_called()
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize("name", ["faden-ray-runtime", "faden-model-tls"])
-async def test_a_node_agents_container_on_the_servers_host_is_not_edited_without_root_mode(
-    app: FastAPI, client: AsyncClient, dbsession: AsyncSession, docker: MagicMock, name: str,
-) -> None:
-    """Never listed, it has no registry entry: its name makes it one of Fadenstack's own."""
-    docker.inspect_container = AsyncMock(side_effect=lambda cid: {**_raw(), "Name": f"/{name}"} if cid == OLD_ID else {
-        **_raw(), "Id": NEW_ID, "Name": f"/{name}", "State": {"Running": True, "Status": "running"},
-    })
-    # Made a tenant's, it could also be exec'd into and deleted.
-    edit = _edited(name=name, container_class="TENANT_APP")
-    r = await client.put(app.url_path_for("update_container", container_id=OLD_ID), json=edit)
-    assert r.status_code == status.HTTP_403_FORBIDDEN, r.text
-    assert r.json()["detail"].startswith("Action 'container.update_config' is not permitted on SYSTEM_AUX")
-    docker.create_from_config.assert_not_called()
-    denied = (await dbsession.execute(
-        select(AuditEvent).where(AuditEvent.action == "container.update", AuditEvent.target_id == OLD_ID),
-    )).scalar_one()
-    assert denied.result == AuditResult.DENY
-    assert json.loads(denied.metadata_json)["class"] == "SYSTEM_AUX"
-
-    # In Root Mode it is edited: the class does not lock it.
-    app.dependency_overrides[get_root_mode_active] = lambda: True
-    r = await client.put(app.url_path_for("update_container", container_id=OLD_ID), json=edit)
-    assert r.status_code == status.HTTP_200_OK, r.text
-    docker.create_from_config.assert_called_once()
 
 
 @pytest.mark.anyio

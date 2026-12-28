@@ -273,13 +273,6 @@ _AUTO_CLASS_RULES: list[tuple[list[str], ContainerClass, str]] = [
 ]
 
 
-#: The node agent's own containers (agent ray/container.py, model_tls.py). On the server's own host the agent
-#: runs them on the same Docker, and the Ray runtime and the TLS in front of it carry every prompt to the models
-#: it serves. By the exact name, as Docker spells it: a runtime's container is named after the runtime
-#: (``faden-<name>``), and only a runtime with one of these names is taken for them.
-_AGENT_CONTAINERS = frozenset({"faden-ray-runtime", "faden-model-tls"})
-
-
 #: The label a model runtime's container carries (``services/llm/adapters/vllm.py``).
 _RUNTIME_LABEL = ("faden.service", "llm-runtime")
 
@@ -304,8 +297,6 @@ def _classify(name: str, labels: Mapping[str, Any] | None) -> tuple[ContainerCla
 def _classify_by_name(name: str) -> tuple[ContainerClass, str]:
     """Return (container_class, owner_scope) based on well-known name patterns."""
     lower = name.lower()
-    if name in _AGENT_CONTAINERS:
-        return ContainerClass.SYSTEM_AUX, "platform"
     for substrings, cls, scope in _AUTO_CLASS_RULES:
         if any(s in lower for s in substrings):
             return cls, scope
