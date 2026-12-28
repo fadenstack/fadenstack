@@ -83,7 +83,7 @@ der Seite des Macs anlegt. Hat der Mac schon eine, öffnet der Assistent sie unt
 | Eine Übersicht | Aktive **Maschinen**, **Beschleuniger**, **Freie Beschleuniger**, **Bereitstellungen**. |
 | **So ist dieser Cluster verbunden** | Die Maschinen und wie sie miteinander verbunden sind. Wählen Sie eine Maschine, um zu sehen, was sie ausführt, und um **Leeren** oder **Aus Cluster entfernen** zu wählen. Wenn der Server die Metriken des Clusters sammelt, öffnet **Metrik-Dashboard öffnen** sein Grafana-Dashboard. |
 | **Modelle auf diesem Cluster** | Jede Bereitstellung mit ihrem Zustand und ihren Kopien. |
-| Karten | Für **Laufzeit**, **Modellverkehr**, **Verkehr zwischen den Maschinen**, **Modelle auf der Head-Maschine** (ab zwei Maschinen) und **Woher die Maschinen Modelle bekommen**. |
+| Karten | Für **Laufzeit**, **Modellverkehr**, **Verkehr zwischen den Maschinen**, **Modelle auf der Head-Maschine** (ab zwei Maschinen), **Speicher für Modelle neben dem Server** (nicht auf einem einzelnen Mac) und **Woher die Maschinen Modelle bekommen**. |
 | **Erweitert** | Die **Zustandsprüfungen**, die der Server ausgeführt hat, **Netzwerk ändern** und der Rohstatus. |
 
 Wenn eine Bereitstellung auf dem Cluster nicht starten kann, sagt das ein Hinweis oben auf der Seite, mit der Meldung
@@ -290,6 +290,29 @@ Bei einem Cluster mit zwei oder mehr Maschinen können Sie **Modelle auf der Hea
 Die Head-Maschine bietet Ray dann keinen Beschleuniger an, daher laufen die Modelle auf den anderen Maschinen.
 Nutzen Sie das, wenn die Head-Maschine auch den Fadenstack-Server beherbergt. Jedes Umschalten startet den Cluster
 und seine Modelle neu.
+
+## Speicher für Modelle neben dem Server {#memory-for-models-beside-the-server}
+
+Laufen Fadenstack-Server und Modelle auf einer Maschine, teilen sie sich deren Speicher. `faden tune` hält davon
+einen Anteil für Modelle frei. Auf einer Maschine, deren GPU den Speicher des Hosts nutzt, etwa einer DGX Spark, sind
+das zunächst
+70 %. Anderswo ist er 0: Dann wird nichts geprüft.
+
+1. Um den Anteil zu ändern, führen Sie `faden tune --model-reserve-pct <share>` mit einem Wert von `0` bis `0.9` aus (`0.7`
+   sind 70 %). Starten Sie danach das Backend mit `faden up` neu.
+2. Öffnen Sie auf der Seite des Clusters die Karte **Speicher für Modelle neben dem Server**.
+3. Zeigt die Maschine des Servers **Automatisch erkannt**, sind Sie fertig. Sonst, etwa nach einem Update, markieren
+   Sie diese Maschine und wählen **Speichern**.
+
+Würden die Modelle des Clusters dort zusammen den Anteil überschreiten, lehnt die Konsole das Speichern, Erhöhen oder
+Starten eines Modells ab.
+
+??? info "Mehr zum Anteil für Modelle"
+    - Geprüft wird nur die Maschine des Servers. Kopien, die Ray frei auf mehrere Maschinen verteilt, werden nicht
+      angerechnet.
+    - Ein neues Modell ohne Speicheranteil bekommt dort den verbleibenden Platz, höchstens 80 %. Bleiben weniger als
+      10 %, wird es abgelehnt.
+    - Ein einzelner Mac hat keine Karte: siehe [Modelle auf einem Mac bereitstellen](../administer/serve-on-a-mac.md).
 
 ## Woher die Maschinen Modelle bekommen {#where-the-machines-get-models}
 
