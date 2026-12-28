@@ -70,6 +70,12 @@ def test_the_release_tag_of_a_runtime_built_by_hand_starts_no_image_build() -> N
     assert not fnmatch.fnmatchcase("runtime-ray2.58-vllm0.31.0-2", trigger["glob"])
 
 
+def test_the_sbom_job_names_the_platform_of_each_runtime_image() -> None:
+    text = (WORKFLOWS / "sbom-release.yml").read_text(encoding="utf-8")
+    assert "for image in gb10:linux/arm64 x86_64:linux/amd64; do" in text
+    assert '--platform "${image#*:}"' in text
+
+
 @pytest.mark.parametrize("tag", ["v0.7.4.1", "core-v0.7.4.1"])
 def test_images_of_a_fix_release_move_latest_and_the_minor_tag(tag: str) -> None:
     (final,) = [pattern for var, pattern in _checks("docker-build-reusable.yml") if var == "GITHUB_REF"]
