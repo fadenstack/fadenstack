@@ -52,8 +52,9 @@ UTC_SETTINGS = UsageSettings(time_zone="UTC")
 
 def test_the_migrations_follow_the_last_one_and_leave_one_head() -> None:
     scripts = ScriptDirectory.from_config(Config(str(Path(__file__).parents[1] / "alembic.ini")))
-    assert scripts.get_heads() == ["t00ld3f5"]
+    assert scripts.get_heads() == ["t00lru1e5"]
     assert scripts.get_revision("t00ld3f5").down_revision == "4ctv1dx"
+    assert scripts.get_revision("t00lru1e5").down_revision == "t00ld3f5"
     assert scripts.get_revision("4ctv1dx").down_revision == "tr4c3st3ps"
     assert scripts.get_revision("tr4c3st3ps").down_revision == "p1cunch3"
     assert scripts.get_revision("p1cunch3").down_revision == "d3v1c3s"

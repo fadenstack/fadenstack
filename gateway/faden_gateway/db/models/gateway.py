@@ -1316,28 +1316,52 @@ class ApprovalGrantChange(Base):
     changed_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
+#: Whose a tool rule is (``ToolRule.scope``): an admin's for the tenant, or one person's own.
+TOOL_RULE_SCOPES = ("tenant", "user")
+
+
 class ToolRule(Base):
-    """A tenant's rule for tools the gateway runs or a client offers.
+    """A rule for tools the gateway runs or a client offers: an admin's for the tenant, or a person's own.
 
     ``message`` is what the user is told; ``name`` is for admins and
     auditors. Of the rules that match, a deny wins, then ``approval_required``,
     then ``allow``, whatever the ``priority``; it orders rules of one action.
+    A person's own rule (``scope`` ``user``) only asks first or denies: it tightens, never loosens.
     """
 
     __tablename__ = "llm_gateway_tool_rule"
+    __table_args__ = (
+        CheckConstraint("scope IN ('tenant', 'user')", name="ck_tool_rule_scope"),
+        CheckConstraint(
+            "(scope = 'user') = (user_id IS NOT NULL) "
+            "AND (scope <> 'user' OR action IN ('deny', 'approval_required'))",
+            name="ck_tool_rule_user",
+        ),
+        Index("ix_tool_rule_user", "scope", "user_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(256), nullable=False)
     #: A glob over tool names: ``mcp_github__*``, ``knowledge_search``, ``*``.
     tool_pattern: Mapped[str] = mapped_column(String(256), nullable=False)
-    #: ``deny`` or ``approval_required``. Older rows may say ``allow``, which changes nothing; the
-    #: admin API takes no new one.
+    #: ``deny``, ``approval_required`` or ``allow`` (an admin's only: lifts the mode's question for read and
+    #: write tools, ``tool_classes.permit``). Rows that said ``allow`` before 0.7.5 were switched off.
     action: Mapped[str] = mapped_column(String(32), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     category: Mapped[str] = mapped_column(String(64), nullable=False, default="tool_rule")
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: ``tenant`` (an admin's rule) or ``user`` (:data:`TOOL_RULE_SCOPES`).
+    scope: Mapped[str] = mapped_column(String(8), nullable=False, default="tenant", server_default="tenant")
+    #: For a person's own rule: whose (the sign-in's ``sub``).
+    user_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: The rule holds for this agent only; ``None``: for every agent and plain chats.
+    agent_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: Why the rule is off when the system switched it off: ``legacy_allow`` (the 0.7.5 upgrade).
+    disabled_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(),
     )

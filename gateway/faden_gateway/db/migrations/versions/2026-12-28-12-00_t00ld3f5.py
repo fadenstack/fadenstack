@@ -7,7 +7,8 @@
   admin deleted is not seeded again.
 - Every tenant known here gets defaults version 1: the gateway's former ``SDK_TOOLS`` constant, row for row. They
   are tried where the constant was (after the agent's contract), so every tool keeps its class (no decision
-  changes on upgrade). A tenant first seen later is seeded when the gateway first reads its rules.
+  changes on upgrade). A tenant first seen later is seeded when an admin first opens its tool classes in the
+  console; until then the gateway uses the same defaults from its code.
 
 Revision ID: t00ld3f5
 Revises: 4ctv1dx
