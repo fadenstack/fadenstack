@@ -180,20 +180,22 @@ export function gpuChoices(fit: Fit | null | undefined, cluster: MarketCluster |
 }
 
 /**
- * The share of one accelerator the server gives each copy of a model sized to
- * one whole accelerator that sets no share, beside the server
+ * The share of each accelerator's memory the server gives a model sized to
+ * whole accelerators that sets no share, beside the server
  * (``machine_caps.fill_default_share``): the room left, shared among the
- * copies, rounded down to whole percent, at most the engine's default. Each
- * copy then asks Ray for that share. null where the server fills nothing in:
- * not beside the server, another size, or less room per copy than the least share.
+ * copies and their accelerators, rounded down to whole percent, at most the
+ * engine's default. A copy of one accelerator then asks Ray for just that
+ * share of it. null where the server fills nothing in: not beside the server,
+ * a share as the size, or less room per accelerator than the least share.
  */
 export function shareBesideServer(
   beside: BesideServer | null | undefined,
   gpusPerCopy: number,
   copies: number,
 ): number | null {
-  if (!beside || gpusPerCopy !== 1 || copies < 1) return null;
-  const share = Math.min(beside.default_share, Math.floor((beside.room / copies) * 100 + 1e-6) / 100);
+  if (!beside || gpusPerCopy < 1 || !Number.isInteger(gpusPerCopy) || copies < 1) return null;
+  const perAccelerator = beside.room / (copies * gpusPerCopy);
+  const share = Math.min(beside.default_share, Math.floor(perAccelerator * 100 + 1e-6) / 100);
   return share >= beside.min_share ? share : null;
 }
 

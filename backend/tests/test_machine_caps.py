@@ -550,7 +550,7 @@ async def test_the_form_reads_the_room_the_server_host_has_left(
 
     room = await machine_caps.room_beside_server(dbsession, env)
 
-    assert room == {"machine": host, "room": 0.25, "default_share": 0.80, "min_share": 0.10}
+    assert room == {"machine": host, "room": pytest.approx(0.25), "default_share": 0.80, "min_share": 0.10}
     listed = [c for c in await cluster_hardware(dbsession) if c.environment_id == str(env.id)]
     assert listed[0].to_dict()["beside_server"] == room
 
@@ -585,3 +585,17 @@ async def test_the_form_reads_no_less_than_no_room(deployment_env, dbsession: As
     room = await machine_caps.room_beside_server(dbsession, env)
 
     assert room is not None and room["room"] == 0.0  # the other model already takes 0.45 of 0.30
+
+
+async def test_a_spec_the_room_cannot_be_read_from_does_not_hide_the_cluster(
+    deployment_env, dbsession: AsyncSession, reserve,
+) -> None:
+    reserve(0.7)
+    env, dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=str(node_id(deployment_env)))
+    dep.spec_json = {**dep.spec_json, "scale": {"replicas": "many"}}  # an old or odd stored value
+    await dbsession.flush()
+
+    listed = [c for c in await cluster_hardware(dbsession) if c.environment_id == str(env.id)]
+
+    assert len(listed) == 1
+    assert listed[0].beside_server is None

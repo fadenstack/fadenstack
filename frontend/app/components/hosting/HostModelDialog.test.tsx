@@ -542,6 +542,29 @@ describe("HostModelDialog beside the server", () => {
     expect(sent.engine_config.gpu_memory_utilization).toBeUndefined(); // the server writes the room left
   });
 
+  it("counts up to the copies the room holds, and gives each its part at the number set", async () => {
+    const box = oneBox(0.25);
+    vi.spyOn(marketplaceApi, "clusters").mockResolvedValue([box]);
+    vi.spyOn(marketplaceApi, "detail").mockResolvedValue(detailOn(box));
+    renderDialog({ repoId: "Qwen/Qwen3-8B" });
+
+    expect(
+      await screen.findByText(
+        "Beside the server, the models there leave room for up to 2 copies. At the number set here, each gets 25% of the accelerator's memory.",
+      ),
+    ).toBeInTheDocument();
+    const copies = screen.getByTestId("host-copies");
+    await userEvent.clear(copies);
+    await userEvent.type(copies, "2");
+    expect(
+      await screen.findByText(
+        "Beside the server, the models there leave room for up to 2 copies. At the number set here, each gets 12% of the accelerator's memory.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("host-next"));
+    expect(await screen.findByText("Not set: 12% is used, the room left beside the server.")).toBeInTheDocument();
+  });
+
   it("says so when the models beside the server leave less than the least share", async () => {
     const box = oneBox(0.05);
     vi.spyOn(marketplaceApi, "clusters").mockResolvedValue([box]);

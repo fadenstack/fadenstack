@@ -323,7 +323,8 @@ async def room_beside_server(session: AsyncSession, environment: InferenceEnviro
     gives a copy that asks for no share the room left, shared among its
     copies, at most ``DEFAULT_GPU_MEMORY_UTILIZATION`` and at least
     ``MIN_DEFAULT_SHARE``. ``room`` is in accelerators' worth of memory, as
-    ``fill_default_share`` counts it, never below 0.
+    ``fill_default_share`` counts it, never below 0, and not rounded: the
+    form rounds it down to whole percent with the same slack.
     """
     machines = await EnvironmentNodeDAO(session).machines(environment.id)
     if not machines:
@@ -338,7 +339,7 @@ async def room_beside_server(session: AsyncSession, environment: InferenceEnviro
     room = await _room_left(session, environment, node, capped[0], machines=machines, config=config)
     return {
         "machine": str(node.id),
-        "room": round(max(0.0, room), 4),
+        "room": max(0.0, room),
         "default_share": DEFAULT_GPU_MEMORY_UTILIZATION,
         "min_share": MIN_DEFAULT_SHARE,
     }

@@ -8,9 +8,12 @@ listed with no accelerators rather than guessed at -- the fit check then says
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from faden_backend.services.marketplace.fit import ClusterHardware, Gpu, Machine
+
+log = logging.getLogger(__name__)
 
 MIB = 1024**2
 
@@ -136,7 +139,12 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
         if metal is not None:
             # The Mac runtime's own version (0.34), not the Linux engine's.
             metal = {**metal, "runtime_version": getattr(env, "runtime_version", None) or version}
-        beside_server = await machine_caps.room_beside_server(session, env) if driver == "ray" else None
+        beside_server: dict[str, Any] | None = None
+        if driver == "ray":
+            try:
+                beside_server = await machine_caps.room_beside_server(session, env)
+            except Exception:  # noqa: BLE001 - the form's hint, never a reason to hide the clusters
+                log.warning("The room beside the server could not be read for cluster %s.", env.id, exc_info=True)
         clusters.append(ClusterHardware(
             environment_id=str(env.id),
             name=env.name,

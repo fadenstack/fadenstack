@@ -4312,7 +4312,7 @@
     "copies_help_one": "按此规模，集群可容纳 {{count}} 个副本。",
     "copies_help_other": "按此规模，集群可容纳 {{count}} 个副本。副本越多，可同时服务的人越多。",
     "copies_help_server_one": "在服务器所在的机器上，现有模型还留有 {{count}} 个副本的空间，占加速器内存的 {{pct}}%。",
-    "copies_help_server_other": "在服务器所在的机器上，现有模型还留有 {{count}} 个副本的空间。按当前数量，每个副本占加速器内存的 {{pct}}%。",
+    "copies_help_server_other": "在服务器所在的机器上，现有模型最多还留有 {{count}} 个副本的空间。按当前数量，每个副本占加速器内存的 {{pct}}%。",
     "copies_help_server_full": "在服务器所在的机器上，现有模型只留下不到 {{pct}}% 的加速器内存。请先停止其中一个模型，或降低其份额。",
     "name_label": "部署名称",
     "name_help": "小写字母、数字和连字符。显示在列表和日志中。",

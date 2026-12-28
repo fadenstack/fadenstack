@@ -257,14 +257,19 @@ export function HostModelDialog({
   // the room the models there leave, shared among the copies, and asks Ray for
   // just that share (``machine_caps.fill_default_share``). The form says what
   // the server will write, not the engine's default or the whole accelerator.
-  const beside = chosen?.beside_server ?? null;
-  const besideFor = (value: number) => beside !== null && value === 1 && config.gpu_memory_utilization === undefined;
+  // A share set in the form or as an extra flag is the operator's: the server fills nothing in.
+  const parsedExtra = parseExtraFlags(extra);
+  const shareSet =
+    config.gpu_memory_utilization !== undefined || parsedExtra.config.gpu_memory_utilization !== undefined;
+  const beside = shareSet ? null : (chosen?.beside_server ?? null);
+  // Copies of one accelerator share it beside the server; larger ones still take whole accelerators.
+  const besideFor = (value: number) => beside !== null && value === 1;
   const maxCopiesFor = (value: number) =>
     beside !== null && besideFor(value)
       ? Math.max(1, copiesBesideServer(beside))
       : (choices.find((c) => Math.abs(c.value - value) < 1e-6)?.maxCopies ?? 1);
   const maxCopies = maxCopiesFor(gpus);
-  const filledShare = besideFor(gpus) ? shareBesideServer(beside, gpus, copies) : null;
+  const filledShare = shareBesideServer(beside, gpus, copies);
   let copiesHelp: string | undefined;
   if (beside !== null && besideFor(gpus)) {
     copiesHelp =
@@ -293,6 +298,9 @@ export function HostModelDialog({
     setConfig({ ...(detail?.suggested.config ?? {}) });
   }, [open, detail, edited]);
 
+  // Fewer copies fit once a share set by hand is cleared beside the server.
+  useEffect(() => setCopies((c) => Math.min(c, maxCopies)), [maxCopies]);
+
   function pickKept(id: string) {
     setKeptId(id);
     const m = models.find((x) => x.id === id);
@@ -310,7 +318,6 @@ export function HostModelDialog({
     setConfig((current) => sizedConfig(current, before, value));
   }
 
-  const parsedExtra = parseExtraFlags(extra);
   const extraIssues = pictures ? [] : parsedExtra.issues;
   // A picture model takes picture settings only; a share's vLLM memory cap does not apply.
   const pictureConfig: EngineConfig = Object.fromEntries(

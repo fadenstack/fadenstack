@@ -4310,7 +4310,7 @@
     "copies_help_one": "The cluster has room for {{count}} copy at this size.",
     "copies_help_other": "The cluster has room for {{count}} copies at this size. More copies serve more people at once.",
     "copies_help_server_one": "Beside the server, the models there leave room for {{count}} copy, with {{pct}}% of the accelerator's memory.",
-    "copies_help_server_other": "Beside the server, the models there leave room for {{count}} copies. With this many, each gets {{pct}}% of the accelerator's memory.",
+    "copies_help_server_other": "Beside the server, the models there leave room for up to {{count}} copies. At the number set here, each gets {{pct}}% of the accelerator's memory.",
     "copies_help_server_full": "Beside the server, the models there leave less than {{pct}}% of the accelerator's memory. Stop one of them or lower its share first.",
     "name_label": "Deployment name",
     "name_help": "Lowercase letters, digits and dashes. Shown in lists and logs.",

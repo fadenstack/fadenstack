@@ -217,8 +217,11 @@ describe("beside the server", () => {
     expect(shareBesideServer(beside(1.4), 1, 1)).toBe(0.8); // never more than the engine's default
   });
 
-  it("fills nothing in for another size, without the room, or below the least share", () => {
-    expect(shareBesideServer(beside(0.25), 2, 1)).toBeNull();
+  it("shares the room among the accelerators of a larger copy, as the server does", () => {
+    expect(shareBesideServer(beside(0.25), 2, 1)).toBe(0.12);
+  });
+
+  it("fills nothing in for a share as the size, without the room, or below the least share", () => {
     expect(shareBesideServer(beside(0.25), 0.5, 1)).toBeNull();
     expect(shareBesideServer(null, 1, 1)).toBeNull();
     expect(shareBesideServer(beside(0.05), 1, 1)).toBeNull();
