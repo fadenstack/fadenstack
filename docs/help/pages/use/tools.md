@@ -51,6 +51,8 @@ The **Tool mode** decides what tools may do in this chat without asking you:
 
 Every chat starts in **Ask**. You can change the mode once the chat has started; it stays with that chat. A tool that will ask first says **asks first** in the list.
 
+Your administrator can let single read or write tools, such as web search, run without asking you, in **Ask** too.
+
 No mode up to **Auto** runs a destructive or unclassified tool without asking you. Only [Bypass](#bypass), which your administrator must allow, does.
 
 ??? info "Why many tools ask first"
@@ -68,6 +70,24 @@ When a tool needs your approval, the reply pauses and a card shows **… wants t
 ??? info "More about approving tools"
     - If you leave the card unanswered for a few minutes, the tool does not run.
     - Your organisation can also have rules for single tools: some never run, some always ask first. When a rule stops a tool, you see **Not run** with the tool's name and the reason while the reply is written.
+
+## Your own tool rules {#my-tool-rules}
+
+In **My tool rules**, in the user menu, you can make tools stricter for yourself:
+
+![My tool rules: no rules of your own yet, and Add rule](../images/use/my-tool-rules.png)
+
+1. Select **Add rule**.
+
+    ![New rule: Tool, Action set to Ask first, and Agent](../images/use/my-tool-rules-add.png)
+
+2. Under **Tool**, enter a tool name or a pattern with `*`, such as `web_search` or `own-planner__*`.
+3. Choose the **Action**: **Ask first** (you confirm each call) or **Switch off** (the tool does not run).
+4. Leave **Agent** empty for all your agents and chats, or enter one agent's address or ID.
+5. Save it. It holds from your next tool call.
+
+You cannot allow a tool here, and your administrator's rules still apply. You can have up to 100 rules.
+Administrators do not see them under **Governance**, but each change is recorded in the audit log.
 
 ## Bypass for long, repetitive work {#bypass}
 

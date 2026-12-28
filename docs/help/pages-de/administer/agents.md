@@ -251,10 +251,10 @@ Jedes Tool, das eine Anwendung mitbringt, hat eine Klasse, die die Version des A
 
 | Klasse | In den Tool-Modi |
 |---|---|
-| **Lesen** | Läuft in jedem Tool-Modus außer **Aus**. |
-| **Schreiben** | Fragt im Modus **Fragen** zuerst nach und läuft im Modus **Automatisch**. |
-| **Zerstörend** | Fragt immer nach. |
-| **Nicht eingestuft** | Fragt immer nach. |
+| **Lesen** | Läuft in jedem Tool-Modus außer **Aus**. Eines, das nach außen wirkt, fragt unterhalb von **Automatisch** nach, außer eine Erlaubnis deckt es ab oder die Version stellt es auf **Nie nachfragen**. |
+| **Schreiben** | Fragt im Modus **Fragen** zuerst nach, außer eine Erlaubnis deckt es ab oder die Version stellt es auf **Nie nachfragen**, und läuft im Modus **Automatisch**. |
+| **Zerstörend** | Fragt in den Modi **Fragen** und **Automatisch** nach, läuft in **[Bypass](policies.md#bypass)** und wird in **Aus** und **Nur lesen** nicht angeboten. |
+| **Nicht eingestuft** | Fragt in den Modi **Fragen** und **Automatisch** nach, läuft in **[Bypass](policies.md#bypass)** und wird in **Aus** und **Nur lesen** nicht angeboten. |
 
 Benutzer wählen den Tool-Modus im Bereich des Agenten, pro Unterhaltung. Unter **Freigabestufen** legt die Version
 fest, wo jede Unterhaltung beginnt (**Beginnt in**, **Fragen**, solange Sie nichts ändern) und welchen Modus Benutzer
