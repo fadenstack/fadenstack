@@ -1423,6 +1423,30 @@ def _floor(req: _Prepared, name: str, verdict: gov.Verdict) -> bool:
     return req.agent is not None and name in req.agent.agent.always_asked
 
 
+def _unrecorded_lift(req: _Prepared, name: str, rule: tool_classes.AllowRule) -> gov.Verdict:
+    """The mode's question for *name* again: the record of the ``allow`` *rule* that lifted it failed (F12).
+
+    The mode's verdict, as without the rule, so it is no floor item: a grant or an approval for the chat
+    answers it as before. Its reason says why the tool asks.
+    """
+    assert req.tool_mode is not None and req.classifier is not None  # noqa: S101 - set before any call
+    tool, mode = req.classifier.classify(name), req.tool_mode.mode
+    decision = gov.GovernanceDecision(
+        outcome="approval_required", policy_id=f"tool_mode:{mode.value}:{tool.tool_class.value}",
+        category="tool_mode", policy_name=f"Tool mode {mode.value}",
+        message=f'This tool asks first: the record of administrator rule "{rule.pattern}" (allow) could not '
+        "be written.",
+        decided_by={
+            "kind": "mode", "mode": mode.value, "toolClass": tool.tool_class.value, "classSource": tool.source,
+        },
+    )
+    reasons = [{
+        "check": ToolModeCheck.name, "outcome": decision.outcome, "policy_id": decision.policy_id,
+        "category": decision.category,
+    }]
+    return gov.Verdict(decision=decision, check=ToolModeCheck.name, reasons=reasons)
+
+
 def _told_by_place(calls: Sequence[Mapping[str, Any]], call: Mapping[str, Any]) -> bool:
     """Whether only its place in the round tells *call*: it has no id, or another call of *calls* has it too.
 
@@ -2921,12 +2945,17 @@ class GatewayService:
 
         Asks, not refuses: owner decision, 28 Dec 2026 (``gov.UnreadableRulesCheck``). Only a database or
         network error counts as unreadable (``gov.UNREADABLE_ERRORS``); any other error is a fault in the code
-        and ends the request refused. ASVS 5.0 V16.5.3: fail closed, never open. No savepoint: where the
-        database itself failed, the request's next statement fails too and the request ends refused, which is
-        closed as well.
+        and ends the request refused. ASVS 5.0 V16.5.3: fail closed, never open.
+
+        The read runs in a savepoint of the request's session. A statement that fails aborts a Postgres
+        transaction; rolled back to the savepoint, the request's session reads and writes on, so the call
+        asks and its record says the rules were unreadable, on a tool round and in the host-command check as
+        at the start (ASVS 5.0 V16.5.2). Only a database that is gone ends the request refused: the rollback
+        fails too, and so does the next statement.
         """
         try:
-            return await read()
+            async with self.dao.session.begin_nested():
+                return await read()
         except gov.UNREADABLE_ERRORS:
             logger.exception("Tool rules unreadable; every tool call that would run asks")
             return None
@@ -3201,28 +3230,40 @@ class GatewayService:
                 req, auth, request_id, gov.GovernanceStage.TOOL, tool_id=name, arguments=_tool_arguments(call),
             )
             verdict = await gov.decide(req.checks, ctx)
+            if verdict is None and not recheck:
+                await self._bypass_evidence(req, auth, call, name)
+                verdict = await self._note_lifted(req, ctx, name)  # asks when the allow's record failed
             if verdict is None:
-                if not recheck:
-                    await self._bypass_evidence(req, auth, call, name)
-                    await self._note_lifted(req, ctx, name)
                 continue
             if await self._covered(req, auth, call, name, verdict, recheck=recheck):
                 continue
             found[call.get("id", "")] = (name, verdict)
         return found
 
-    async def _note_lifted(self, req: _Prepared, ctx: gov.GovernanceContext, name: str) -> None:
+    async def _note_lifted(self, req: _Prepared, ctx: gov.GovernanceContext, name: str) -> gov.Verdict | None:
         """Record a call that runs unasked only because an admin's ``allow`` rule lifted the question.
 
         One decision record per such call, naming the rule (id and pattern): what let it run is on file
         (F12). Nothing for a call the mode runs anyway. On a session of its own, as every record during a
-        stream; a record that cannot be written does not stop the call.
+        stream.
+
+        ``None``: the call runs. When its record cannot be written, the mode's question comes back instead
+        (:func:`_unrecorded_lift`): the call asks, as the host-command check refuses then (ASVS 5.0 V16.3.4,
+        V16.5.3). No call runs unasked by an allow that the records do not name.
         """
         if req.tool_mode is None or req.classifier is None:
-            return
+            return None
         rule = tool_classes.permit(req.tool_mode.mode, req.classifier, name).lifted_by
-        if rule is not None:
-            await gov.record_on_own_session(self.dao.session.bind, ctx, gov.lifted_verdict(rule), text=None)
+        if rule is None:
+            return None
+        decision_id, _ = await gov.record_on_own_session(
+            self.dao.session.bind, ctx, gov.lifted_verdict(rule), text=None,
+        )
+        if decision_id is not None:
+            return None
+        logger.error("Request %s: the record of allow rule %s could not be written; %s asks", req.request_id,
+                     rule.id, name)
+        return _unrecorded_lift(req, name, rule)
 
     def _grant_call(self, req: _Prepared, call: dict[str, Any], name: str, side: str) -> grants.Call:
         """*call* as a grant is checked against it: its class, its author's ``approval``, place and level.
@@ -3461,8 +3502,9 @@ class GatewayService:
                 continue
             if verdict is None:
                 await self._bypass_evidence(req, auth, call, name, side="client")
-                await self._note_lifted(req, ctx, name)
-                continue
+                verdict = await self._note_lifted(req, ctx, name)  # asks when the allow's record failed
+                if verdict is None:
+                    continue
             if not unread and not _told_by_place(calls, call):
                 grant_id = await self._covered(req, auth, call, name, verdict, side="client")
                 if grant_id is not None:
@@ -3548,10 +3590,9 @@ class GatewayService:
             )
             verdict = await gov.decide(req.checks, ctx) if req.checks else None
             if verdict is None:
-                if _arguments_unread(call):
+                # Held back too when the record of the allow that would let it run failed: it would ask.
+                if _arguments_unread(call) or await self._note_lifted(req, ctx, name) is not None:
                     withheld.add(place)
-                else:
-                    await self._note_lifted(req, ctx, name)
                 continue
             withheld.add(place)
             if verdict.blocked or verdict.check != ToolModeCheck.name:

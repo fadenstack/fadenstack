@@ -250,10 +250,18 @@ class ToolRuleCheck:
         return min(matching, key=lambda r: _RULE_ORDER.get(r.action, len(_RULE_ORDER)), default=None)
 
     def allows(self) -> tuple[tool_classes.AllowRule, ...]:
-        """The admins' ``allow`` rules, for ``tool_classes.permit``; a person's own never allows (F6)."""
+        """The admins' ``allow`` rules, for ``tool_classes.permit``; a person's own never allows (F6).
+
+        An allow whose pattern does not name its tools (``tool_classes.names_its_tools``: ``mcp.*``, ``we*``)
+        lifts nothing, whoever wrote the row: the backend refuses to save one (ASVS 5.0 V2.2.1).
+        """
+        found = [r for r in self.rules if r.action == "allow" and r.scope == "tenant"]
+        for wide in (r for r in found if not tool_classes.names_its_tools(r.pattern)):
+            logger.warning("Allow rule %s lifts nothing: its pattern %r spans too many tools", wide.id,
+                           wide.pattern)
         return tuple(
             tool_classes.AllowRule(id=r.id, pattern=r.pattern, agent_id=r.agent_id, name=r.name)
-            for r in self.rules if r.action == "allow" and r.scope == "tenant"
+            for r in found if tool_classes.names_its_tools(r.pattern)
         )
 
     async def check(self, ctx: GovernanceContext) -> GovernanceDecision | None:

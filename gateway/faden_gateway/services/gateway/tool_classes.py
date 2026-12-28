@@ -192,6 +192,31 @@ class AllowRule:
         return for_agent and fnmatch.fnmatchcase(name, self.pattern)
 
 
+#: The characters an ``allow`` rule's pattern has before any ``*``, at least (backend: ``ALLOW_PREFIX_MIN``).
+ALLOW_PREFIX_MIN = 3
+#: What every MCP tool's name starts with (``mcp_tool_cache.MCP_TOOL_PREFIX``): ``mcp.<server>.<tool>``.
+_MCP = "mcp."
+
+
+def names_its_tools(pattern: str) -> bool:
+    """Whether an ``allow`` rule's *pattern* names its tools, as the backend checks it when it is saved.
+
+    At least :data:`ALLOW_PREFIX_MIN` characters before any ``*``: ``*``, ``*_*`` and ``we*`` match nearly
+    every tool. For MCP tools, the server's whole name before any ``*``: ``mcp.github.*`` passes, while
+    ``mcp*``, ``mcp.*`` and ``mcp.git*`` span the tools of many MCP servers (ASVS 5.0 V2.2.1). An exact name
+    passes. The backend's ``tool_patterns.check_allow_pattern`` and the console say the same.
+    """
+    if "*" not in pattern:
+        return True
+    fixed = pattern.split("*", 1)[0]
+    if len(fixed) < ALLOW_PREFIX_MIN or _MCP.startswith(fixed):
+        return False
+    if not fixed.startswith(_MCP):
+        return True
+    server, dot, _ = fixed[len(_MCP):].partition(".")
+    return bool(server and dot)
+
+
 @dataclass(frozen=True, slots=True)
 class ClassRule:
     """A classification row: an admin's rule, core's seeded default, or an SDK's tool an admin accepted.

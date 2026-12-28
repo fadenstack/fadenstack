@@ -335,6 +335,30 @@ async def test_a_policy_that_reads_the_arguments_holds_a_call_back_from_a_client
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("recorded", [True, False], ids=["recorded", "record-failed"])
+async def test_a_call_an_allow_lets_run_is_handed_over_only_when_its_record_is_written(
+    *, recorded: bool, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch, backend: _Backend,  # noqa: F811 - the fixture
+) -> None:
+    """F12, failing closed: a client that cannot be asked gets a lifted call only when its record is written.
+
+    In Ask an admin's allow lets update_page run. Without the record that names the rule, the call would ask.
+    """
+    await _agent(fastapi_app, db_session, backend)
+    await _rule(db_session, "update_*", "allow", "Pages may be changed.")
+    if not recorded:
+        async def unwritten(*_args: object, **_kwargs: object) -> tuple[None, None]:
+            return None, None
+
+        monkeypatch.setattr(gov, "record_on_own_session", unwritten)
+    _Calls(monkeypatch, [("update_page", {"page": 3})], "I cannot do that here.")
+    r = await client.post(AGENT_ROUTE, json=_ask(_tools(*NAMES)), headers=_as(mode="ask"))
+    assert r.status_code == 200, r.text
+    expected = ([("update_page", {"page": 3})], "tool_calls") if recorded else ([], "stop")
+    assert _handed(r, stream=False) == expected
+
+
+@pytest.mark.anyio
 async def test_the_openai_route_hands_a_callers_calls_over_as_the_model_makes_them(
     *, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

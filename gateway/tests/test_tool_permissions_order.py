@@ -9,9 +9,11 @@ that cannot be read make every call that would run ask. ASVS 5.0 V8.3.1: the gat
 
 from __future__ import annotations
 
+import asyncio
 import importlib.util
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -25,7 +27,7 @@ from faden_gateway.db.models.gateway import ProviderType, ToolClassification, To
 from faden_gateway.services.gateway import governance as gov
 from faden_gateway.services.gateway import tool_classes as tc
 from faden_gateway.services.gateway.service import GatewayService, ToolModeCheck
-from tests.test_gateway_knowledge_tools import _call, _Model
+from tests.test_gateway_knowledge_tools import _call, _Knowledge, _Model, _say
 from tests.test_gateway_pipeline_combined import ALIAS, _Observability, _seed, _token
 from tests.test_governance import EVENTS, _decisions, _faden, _headers, _rule
 from tests.test_session_tool_switches import _MCP, SEARCH, _ready
@@ -156,6 +158,21 @@ def test_a_persons_allow_never_lifts_anything() -> None:
     """
     forged = gov.Rule(id="u1", name="mine", pattern="*", action="allow", message="", category="tool_rule", scope="user")
     assert gov.ToolRuleCheck((forged,)).allows() == ()
+
+
+@pytest.mark.parametrize(("pattern", "lifts"), [
+    ("web_search", True), ("the_*", True), ("mcp.github.*", True), ("mcp.github.delete_*", True),
+    ("mcp.github.list", True), ("mcpx_*", True),
+    ("*", False), ("we*", False), ("mcp*", False), ("mcp.*", False), ("mcp.git*", False), ("mcp..*", False),
+])
+def test_an_allow_that_spans_many_tools_lifts_nothing(pattern: str, lifts: bool) -> None:
+    """F10: a row the backend would refuse (typed by hand, say) lifts nothing; one MCP server's tools do.
+
+    ``mcp.*`` and ``mcp*`` span every MCP server's tools; ``mcp.github.*`` names one server's.
+    """
+    assert tc.names_its_tools(pattern) is lifts
+    rule = gov.Rule(id="a1", name="wide", pattern=pattern, action="allow", message="", category="tool_rule")
+    assert [a.pattern for a in gov.ToolRuleCheck((rule,)).allows()] == ([pattern] if lifts else [])
 
 
 def test_a_rule_for_one_agent_holds_in_that_agents_requests_only() -> None:
@@ -299,6 +316,70 @@ async def test_an_allow_does_not_lift_web_search_in_ask_mode_for_a_deny_of_the_p
     assert (denied["decidedBy"]["level"], denied["decidedBy"]["action"]) == ("user", "deny")
 
 
+UNWRITTEN = 'This tool asks first: the record of administrator rule "{}" (allow) could not be written.'
+
+
+@pytest.fixture
+def records_fail(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No decision record can be written during the stream (``record_on_own_session`` says so with ``None``)."""
+
+    async def unwritten(*_args: object, **_kwargs: object) -> tuple[None, None]:
+        return None, None
+
+    monkeypatch.setattr(gov, "record_on_own_session", unwritten)
+
+
+@pytest.mark.anyio
+async def test_a_call_an_allow_lets_run_asks_when_its_record_cannot_be_written(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+    records_fail: None,
+) -> None:
+    """F12, failing closed: no call runs unasked by an allow that no record names; it asks, and says why.
+
+    The client's tool: the client is told to ask (the mode's question, so a grant or an approval for the chat
+    answers it, as without the rule). An agent's client that cannot be asked does not get the call
+    (``test_client_tools_without_events.py``).
+    """
+    await _setup(fastapi_app, db_session)
+    await _rule(db_session, "web_search", "allow", "Web search may run.")
+    _Model(monkeypatch, _call("web_search", {"query": "launch date"}))
+    [mark] = _marks(await _ask_once(client, WEB_SEARCH))
+    assert mark["message"] == UNWRITTEN.format("web_search")
+    assert (mark["rule"], mark["decidedBy"]["kind"]) == (False, "mode")
+
+
+@pytest.mark.anyio
+async def test_a_gateway_tool_an_allow_lets_run_asks_when_its_record_cannot_be_written(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+    records_fail: None,
+) -> None:
+    """The same for a tool the gateway runs: ``knowledge_search``, a writing tool here, asks in Ask."""
+    await _ready(fastapi_app, db_session)
+    db_session.add(ToolClassification(tenant_id="tenant-a", tool_pattern="knowledge_search", tool_class="write",
+                                      priority=10, origin="admin"))
+    await _rule(db_session, "knowledge_*", "allow", "The knowledge base may be searched.")
+    knowledge = _Knowledge(monkeypatch)
+    _Model(monkeypatch, _call("knowledge_search", {"query": "launch"}), _say("Done."))
+
+    async def decline() -> int:
+        for _ in range(300):
+            if gov.approvals.waiting():
+                approval = gov.approvals.waiting()[0]
+                return (await client.post(f"/v1/approvals/{approval}", headers=_headers(),
+                                          json={"approved": False})).status_code
+            await asyncio.sleep(0.01)
+        return 0
+
+    ask = client.post("/v1/chat/completions", headers=_headers(**EVENTS, **{"X-Faden-Tool-Mode": "ask"}), json={
+        "model": ALIAS, "stream": True, "messages": [{"role": "user", "content": "When?"}],
+    })
+    r, answered = await asyncio.gather(ask, decline())
+    assert answered == 200, "the person was asked"
+    [mark] = _marks(r.text)
+    assert mark["message"] == UNWRITTEN.format("knowledge_*")
+    assert knowledge.searches == [], "declined, it did not run"
+
+
 @pytest.mark.anyio
 async def test_the_tool_list_shows_what_an_allow_lets_run(
     fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
@@ -362,8 +443,11 @@ async def test_unreadable_rules_ask_and_say_so_in_reason_and_record() -> None:
 
 
 @pytest.mark.anyio
-async def test_only_a_database_or_network_error_counts_as_unreadable() -> None:
-    """A fault in the code is not taken for unreadable rules: it ends the request refused, not asking."""
+async def test_only_a_database_or_network_error_counts_as_unreadable(db_session: AsyncSession) -> None:
+    """A fault in the code is not taken for unreadable rules: it ends the request refused, not asking.
+
+    Each read runs in a savepoint of the request's session (on Postgres: ``test_unreadable_rules_postgres.py``).
+    """
 
     async def database() -> None:
         raise OperationalError("SELECT", {}, ConnectionError("database gone"))
@@ -374,10 +458,12 @@ async def test_only_a_database_or_network_error_counts_as_unreadable() -> None:
     async def fault() -> None:
         raise RuntimeError("a bug")
 
-    assert await GatewayService._read_rules(cast("GatewayService", None), database) is None  # noqa: SLF001
-    assert await GatewayService._read_rules(cast("GatewayService", None), network) is None  # noqa: SLF001
+    service = cast("GatewayService", SimpleNamespace(dao=SimpleNamespace(session=db_session)))
+    assert await GatewayService._read_rules(service, database) is None  # noqa: SLF001
+    assert await GatewayService._read_rules(service, network) is None  # noqa: SLF001
     with pytest.raises(RuntimeError):
-        await GatewayService._read_rules(cast("GatewayService", None), fault)  # noqa: SLF001
+        await GatewayService._read_rules(service, fault)  # noqa: SLF001
+    assert db_session.in_transaction(), "the request's own transaction goes on"
 
 
 @pytest.mark.anyio
