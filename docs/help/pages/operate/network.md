@@ -150,8 +150,11 @@ These ports must still be free on the server itself; `faden doctor` lists every 
 something else holds it.
 
 !!! warning
-    Do not publish those ports on the network. Loki has no authentication of its own, and Grafana's own port shows
-    every dashboard to anyone who reaches it. The console reaches both through the front door.
+    Do not publish those ports on the network. Loki and Prometheus answer only with the token that `faden deploy`
+    writes for each (`FADEN_LOKI_TOKEN`, `FADEN_PROMETHEUS_TOKEN` in `.env`). If you set one by hand, use at least 43
+    letters, digits, `-` or `_`. Otherwise `faden up` stops and changes nothing. Grafana lets in only people signed in
+    to the console who may read observability data, the logs and the audit log. The console reaches Loki and Grafana
+    through the front door.
 
 ## The machines and the server
 
