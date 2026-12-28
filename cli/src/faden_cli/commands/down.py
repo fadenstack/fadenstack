@@ -40,14 +40,16 @@ def _confirm_data_loss(*, install: str, nuke: bool, yes: bool) -> None:
 
     The answer defaults to no; no answer (no terminal, end of input) is no. Either way nothing changed yet.
     """
-    warning(f"This deletes the data volumes of the install in {escape(install)}: the database, every chat, "
-            "the model store. It cannot be undone. Take a backup first (`faden backup`) and copy it off "
-            "the server.")
+    warning(f"This deletes the data volumes of the install in {escape(install)}, among them the database, "
+            "every chat, the logs and the model store. It cannot be undone. Folders set with FADEN_DATA_DIR "
+            "stay. Take a backup first (`faden backup --include-volumes`; models are not in it) and copy it "
+            "off the server.")
     if nuke:
+        # remove_local_node_agent stops the Linux system service; an agent started another way may survive.
         warning(f"--all also removes every {_PROJECT_IMAGE_PREFIX} image on this machine, so an image built "
-                "here "
-                "has to be built again. It stops the local node agent; on Linux it also removes the agent's "
-                "service and its settings file.")
+                "here has to be built again. On Linux it stops the node agent's system service (faden-agent) "
+                "and removes the service and its settings file. An agent started another way can keep "
+                "running: Help, Machines, Remove a machine.")
     if yes:
         console.print("  Accepted with -y.")
         return
@@ -61,9 +63,15 @@ def _confirm_data_loss(*, install: str, nuke: bool, yes: bool) -> None:
 
 
 @click.command("down")
-@click.option("--volumes/--no-volumes", default=False, help="Remove named volumes declared in the compose file.")
+@click.option(
+    "--volumes/--no-volumes", default=False, help="Also delete the data volumes. Asks first, unless -y.",
+)
 @click.option("--remove-orphans/--no-remove-orphans", default=True, help="Remove containers for services not defined in the compose file.")
-@click.option("--all", "nuke", is_flag=True, help="Remove everything: containers, networks, volumes, and built images (keeps third-party images).")
+@click.option(
+    "--all", "nuke", is_flag=True,
+    help="Remove everything: containers, networks, data volumes and every local ghcr.io/fadenstack/ image "
+    "(keeps third-party images). Asks first, unless -y.",
+)
 @click.option("-y", "--yes", is_flag=True, default=False, help="Do not ask before --volumes or --all.")
 def down_cmd(*, volumes: bool, remove_orphans: bool, nuke: bool, yes: bool) -> None:
     """Stop and remove Fadenstack containers and networks.

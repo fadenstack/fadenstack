@@ -62,7 +62,7 @@ def test_no_or_no_answer_changes_nothing(
     out = _folded(result.output)
     assert result.exit_code == 1, result.output
     assert calls == []
-    assert "the database, every chat, the model store. It cannot be undone." in out
+    assert "among them the database, every chat, the logs and the model store. It cannot be undone." in out
     assert "Nothing was changed." in out
 
 
@@ -75,7 +75,8 @@ def test_volumes_says_what_it_deletes_and_deletes_on_yes(
     assert result.exit_code == 0, result.output
     assert calls == [("compose down", True)]
     assert "".join(str(tmp_path / "shared").split()) in "".join(result.output.split())
-    assert "Take a backup first (`faden backup`)" in out
+    assert "Take a backup first (`faden backup --include-volumes`; models are not in it)" in out
+    assert "Folders set with FADEN_DATA_DIR stay." in out
     assert "--all also removes" not in out
 
 
@@ -87,16 +88,31 @@ def test_all_names_the_images_and_the_agent_and_removes_them_on_yes(calls: list[
     assert [name for name, _ in calls] == ["compose down", "images", "agent"]
     assert calls[0] == ("compose down", True)
     assert "--all also removes every ghcr.io/fadenstack/ image on this machine" in out
-    assert "It stops the local node agent" in out
+    # The agent sentence says what remove_local_node_agent does: the Linux system service, nothing more.
+    assert "On Linux it stops the node agent's system service (faden-agent)" in out
+    assert "An agent started another way can keep running" in out
+    assert "It stops the local node agent" not in out
 
 
-@pytest.mark.parametrize("args", [["--volumes", "-y"], ["--all", "--yes"]])
-def test_yes_accepts_and_says_so(calls: list[tuple[str, object]], args: list[str]) -> None:
+@pytest.mark.parametrize(
+    ("args", "steps"),
+    [(["--volumes", "-y"], ["compose down"]), (["--all", "--yes"], ["compose down", "images", "agent"])],
+)
+def test_yes_accepts_and_says_so(calls: list[tuple[str, object]], args: list[str], steps: list[str]) -> None:
     result = CliRunner().invoke(down.down_cmd, args)
 
     out = _folded(result.output)
     assert result.exit_code == 0, result.output
+    assert [name for name, _ in calls] == steps
     assert calls[0] == ("compose down", True)
     assert "It cannot be undone." in out
     assert "Accepted with -y." in out
     assert "Delete the data for good?" not in out
+
+
+def test_all_asks_even_with_no_volumes(calls: list[tuple[str, object]]) -> None:
+    result = CliRunner().invoke(down.down_cmd, ["--all", "--no-volumes"], input="n\n")
+
+    assert result.exit_code == 1, result.output
+    assert calls == []
+    assert "Nothing was changed." in _folded(result.output)

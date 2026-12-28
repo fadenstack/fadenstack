@@ -479,12 +479,15 @@ von einem Detektor auf einen anderen.
 `faden down` stoppt und entfernt die Container und behält die Daten-Volumes, sodass `faden up` alles zurückbringt.
 
 !!! warning
-    `faden down --volumes` löscht auch die Daten-Volumes: die Datenbank, alle Chats, den Modellspeicher. Das lässt
-    sich nicht rückgängig machen. Legen Sie vorher eine Sicherung an und kopieren Sie sie vom Server weg.
+    `faden down --volumes` löscht auch die Daten-Volumes, darunter die Datenbank, alle Chats, die Logs und den
+    Modellspeicher. Das lässt sich nicht rückgängig machen. Ordner, die `FADEN_DATA_DIR` festlegt, bleiben
+    erhalten. Legen Sie vorher eine Sicherung mit `faden backup --include-volumes` an und kopieren Sie sie vom
+    Server weg. Modelle sind nicht in einer Sicherung.
 
     `faden down --all` löscht sie ebenfalls. Außerdem entfernt es jedes Image `ghcr.io/fadenstack/` auf dem Server;
-    ein dort gebautes Image muss neu gebaut werden. Es stoppt den Node-Agenten auf dem Server (`faden-agent`) und
-    entfernt unter Linux dessen Dienst und Einstellungen.
+    ein dort gebautes Image muss neu gebaut werden. Unter Linux stoppt es den Systemdienst des Node-Agenten
+    (`faden-agent`) und entfernt den Dienst und seine Einstellungen. Ein anders gestarteter Agent kann
+    weiterlaufen: Stoppen Sie ihn, wie unter [Eine Maschine entfernen](machines.md#remove-a-machine) beschrieben.
 
     Beide fragen, bevor sie etwas löschen. Ohne ein Ja ändert sich nichts. `-y` löscht ohne Nachfrage.
 
