@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
+from typing import Any, Self, cast
 
 import pytest
 from sqlalchemy import select, text
@@ -17,6 +19,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.models.containers import AuditEvent
 from faden_backend.services import legacy_allow_audit
+from faden_backend.services.usage import config as usage_config
+from faden_backend.web import lifespan
 from tests.test_governance_tool_rules import RULE_TABLE
 
 
@@ -55,9 +59,10 @@ async def test_each_allow_the_upgrade_switched_off_is_audited_once(gateway_db: A
     await _rule(gateway_db, "send_*", action="deny", enabled=True, disabled_reason=None)
 
     assert await legacy_allow_audit.audit_pass(gateway_db, gateway_db) == 2
-    entries = await _entries(gateway_db)
-    assert [e.target_id for e in entries] == [github, search]
-    first = entries[0]
+    # One transaction: both rows have the same created_at, so their order is the ids'.
+    entries = {e.target_id: e for e in await _entries(gateway_db)}
+    assert sorted(entries) == sorted([github, search])
+    first = entries[github]
     assert (first.target_type, str(first.result), first.actor_id, first.source) == (
         "tool_rule", "allow", None, "system",
     )
@@ -66,7 +71,7 @@ async def test_each_allow_the_upgrade_switched_off_is_audited_once(gateway_db: A
     assert (details["old"]["enabled"], details["new"]["enabled"]) == (True, False)
     assert details["new"]["disabled_reason"] == "legacy_allow"
     assert details["old"]["tool_pattern"] == "mcp.github.*"
-    assert json.loads(entries[1].metadata_json or "{}")["old"]["agent_id"] == "office"
+    assert json.loads(entries[search].metadata_json or "{}")["old"]["agent_id"] == "office"
 
     assert await legacy_allow_audit.audit_pass(gateway_db, gateway_db) == 0, "this process is done"
     legacy_allow_audit.reset()
@@ -78,3 +83,37 @@ async def test_a_server_without_such_rules_writes_nothing(gateway_db: AsyncSessi
     await _rule(gateway_db, "send_*", action="deny", enabled=True, disabled_reason=None)
     assert await legacy_allow_audit.audit_pass(gateway_db, gateway_db) == 0
     assert await _entries(gateway_db) == []
+
+
+class _Session:
+    """A session of the loop's factories: what the turn does with it."""
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+    async def commit(self) -> None:
+        return None
+
+
+@pytest.mark.anyio
+async def test_the_entries_are_written_though_closing_usage_days_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pass runs apart from the usage steps: one that fails on every turn does not hold the entries back."""
+    passes: list[tuple[object, object]] = []
+
+    async def unreadable(*_args: object) -> None:
+        raise RuntimeError("usage settings unreadable")
+
+    async def audited(session: object, gw: object) -> int:
+        passes.append((session, gw))
+        return 0
+
+    monkeypatch.setattr(usage_config, "read", unreadable)
+    monkeypatch.setattr(legacy_allow_audit, "audit_pass", audited)
+    app = cast("Any", SimpleNamespace(state=SimpleNamespace(
+        db_session_factory=_Session, llm_graph_trace_session_factory=_Session,
+    )))
+    assert await lifespan._usage_close_turn(app) == lifespan.USAGE_CLOSE_INTERVAL_SEC  # noqa: SLF001
+    assert len(passes) == 1, "the legacy allows were audited after the usage step failed"

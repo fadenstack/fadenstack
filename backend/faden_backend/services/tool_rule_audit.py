@@ -12,8 +12,9 @@ it holds decides what follows:
   request succeeds;
 - the change is not there: a second entry, ``<action>.failed`` (result ``deny``), says so, and the request
   fails;
-- that read fails too: a second entry, ``<action>.unconfirmed`` (result ``deny``, severity ``high``), says the
-  outcome is not known, and the request fails.
+- the change is not there, but the commit's answer was lost (a dropped connection, a timeout), or that read
+  fails too: the commit may still land, so a second entry, ``<action>.unconfirmed`` (result ``deny``,
+  severity ``high``), says the outcome is not known, and the request fails.
 
 A second entry that cannot be written is logged at error level. ASVS 5.0 V16.2.1 (complete and accurate
 entries), V16.3.4 (unexpected errors are logged).
@@ -28,6 +29,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_backend.db.dao.audit_dao import AuditDAO
@@ -74,8 +76,10 @@ async def commit(
     await entry(session, change)
     try:
         await db.commit()
-    except Exception:
+    except Exception as exc:
         outcome = await _outcome(db, read_back, new)
+        if outcome == "not_made" and _answer_lost(exc):
+            outcome = "unknown"  # the database may finish the commit after the read
         if outcome == "holds":
             logger.warning(
                 "%s %s: the commit failed, yet the change holds; its entry stands", change.action,
@@ -92,6 +96,11 @@ async def commit(
             logger.exception("The audit entry %s%s for %s could not be written", change.action, suffix,
                              change.target_id)
         raise
+
+
+def _answer_lost(exc: BaseException) -> bool:
+    """Whether the commit's answer was lost (a dropped connection, a timeout), not refused by the server."""
+    return isinstance(exc, OSError) or (isinstance(exc, DBAPIError) and exc.connection_invalidated)
 
 
 async def _outcome(db: AsyncSession, read_back: ReadBack, new: dict[str, Any] | None) -> Outcome:

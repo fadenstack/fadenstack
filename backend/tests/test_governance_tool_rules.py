@@ -304,8 +304,12 @@ async def test_no_rule_change_goes_live_without_its_audit_entry(
 
 def failing_commits(
     fastapi_app: FastAPI, before: Callable[[AsyncSession], Awaitable[None]] | None = None,
+    error: Exception | None = None,
 ) -> None:
-    """Each commit on the gateway's database fails from now on, after *before* (which may undo the change)."""
+    """Each commit on the gateway's database fails from now on, after *before* (which may undo the change).
+
+    *error*: what the commit raises; by default an error the server returned.
+    """
     factory = fastapi_app.state.llm_graph_trace_session_factory
 
     def failing() -> AsyncSession:
@@ -314,7 +318,7 @@ def failing_commits(
         async def fail() -> None:
             if before is not None:
                 await before(session)
-            raise OperationalError("COMMIT", {}, ConnectionError("connection lost"))
+            raise error or OperationalError("COMMIT", {}, Exception("could not serialize access"))
 
         session.commit = fail  # type: ignore[method-assign]
         return session
@@ -345,6 +349,23 @@ async def test_a_change_whose_commit_failed_is_on_file_as_failed(
     assert await _actions(gateway_db) == []
     assert await _trail(gateway_db, "governance.tool_rule.create") == [
         ("governance.tool_rule.create", "allow", "normal"), ("governance.tool_rule.create.failed", "deny", "normal"),
+    ]
+
+
+@pytest.mark.parametrize("lost", [
+    OSError("connection reset by peer"),
+    OperationalError("COMMIT", {}, ConnectionError("connection lost"), connection_invalidated=True),
+], ids=["socket", "connection-dropped"])
+async def test_a_change_whose_commit_answer_was_lost_is_on_file_as_unconfirmed(
+    lost: Exception, client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, admin: User,
+) -> None:
+    """F11: the answer was lost and the change is not there yet; the commit may still land, so it is not known."""
+    failing_commits(fastapi_app, _undo_web_search, error=lost)
+    with pytest.raises(type(lost)):
+        await client.post("/api/admin/governance/tool-rules", json={**DENY, "tool_pattern": "web_search"})
+    assert await _trail(gateway_db, "governance.tool_rule.create") == [
+        ("governance.tool_rule.create", "allow", "normal"),
+        ("governance.tool_rule.create.unconfirmed", "deny", "high"),
     ]
 
 
