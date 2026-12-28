@@ -107,6 +107,22 @@ faden runtime-images            # holt, was dieses Release braucht
 faden runtime-images --check    # was der Server vorhält und was fehlt
 ```
 
+### Server und Modelle auf einer Maschine {#server-and-models-on-one-machine}
+
+Laufen die Modelle auch auf dem Host des Servers, teilen sich beide einen Docker-Host. Ein Einbruch auf einer Seite
+erreicht dann die andere. Laufen die Modelle auf einer zweiten Maschine, braucht jede Seite einen eigenen Einbruch.
+
+Um Modelle auf dem Host des Servers auszuführen, installieren Sie mit `faden deploy --local-node`. Der Befehl
+installiert einen Node-Agent auf diesem Host und verbindet ihn mit dem Server. Hat der Host außer Loopback keine
+eigene Netzwerkadresse, ergänzen Sie `--local-node-advertise-host <address>`.
+
+Der Server markiert diese Maschine als seine eigene. Die Karte
+[Speicher für Modelle neben dem Server](clusters.md#memory-for-models-beside-the-server) ihres Clusters zeigt sie als
+„Automatisch erkannt“.
+
+Ein Modell, das Sie in der Konsole herunterladen, liegt auf diesem Host zweimal. Eine Kopie liegt im Modell-Volume
+des Servers, die andere im Modellspeicher der Maschine, jede in voller Größe.
+
 ## Zum ersten Mal anmelden {#sign-in-for-the-first-time}
 
 1. Öffnen Sie die Adresse, die `faden deploy` ausgegeben hat, z. B. `https://ai.example.internal`.

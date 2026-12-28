@@ -14,6 +14,8 @@ a Mac does not do.
 - It has the memory for the model. A Mac gives the model's engine about four fifths of its memory (the rest stays
   with macOS), less a reserve: 3 GiB on a 36 GiB Mac, 4 GiB on 64 GiB, 6 GiB on 128 GiB.
   A Mac needs at least 24 GB of memory to host a model.
+- If the Fadenstack server also runs on this Mac, a break-in on the server reaches the model, and the other way
+  round. With the server on a second machine, each side needs its own break-in.
 
 ## Set the Mac up
 

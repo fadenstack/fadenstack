@@ -14,6 +14,8 @@ nutzen darf und was ein Mac nicht kann.
 - Er hat genug Speicher für das Modell. Ein Mac gibt der Engine des Modells etwa vier Fünftel seines Speichers
   (der Rest bleibt macOS), abzüglich einer Reserve: 3 GiB bei 36 GiB, 4 GiB bei 64 GiB, 6 GiB bei 128 GiB.
   Ein Mac braucht mindestens 24 GB Speicher, um ein Modell bereitzustellen.
+- Läuft auch der Fadenstack-Server auf diesem Mac, erreicht ein Einbruch in den Server das Modell und umgekehrt.
+  Läuft der Server auf einer zweiten Maschine, braucht jede Seite einen eigenen Einbruch.
 
 ## Den Mac einrichten
 
