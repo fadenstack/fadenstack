@@ -211,6 +211,19 @@ def test_a_statement_about_one_image_does_not_cover_another() -> None:
     assert not judged(finding(), said("not_affected", **WHY), subject=mirror).addressed
 
 
+def test_a_statement_about_one_platform_covers_only_that_platform() -> None:
+    def image(arch: str) -> str:
+        return f"pkg:oci/mcp@sha256:ab?arch={arch}&repository_url=ghcr.io/fadenstack/mcp"
+    amd64 = "pkg:oci/mcp?arch=amd64&repository_url=ghcr.io/fadenstack/mcp"
+    assert judged(finding(), said("not_affected", product=amd64, **WHY), subject=image("amd64")).addressed
+    assert not judged(finding(), said("not_affected", product=amd64, **WHY), subject=image("arm64")).addressed
+    # A statement that names no architecture is about every platform of the image, and about an image with one.
+    assert judged(finding(), said("not_affected", **WHY), subject=image("arm64")).addressed
+    assert judged(finding(), said("not_affected", **WHY), subject=IMAGE).addressed
+    # One that names an architecture is not about an image whose package URL names none.
+    assert not judged(finding(), said("not_affected", product=amd64, **WHY), subject=IMAGE).addressed
+
+
 def test_a_product_names_each_of_its_files() -> None:
     wheel = "pkg:generic/fadenstack-cli/faden_cli-0.7.3-py3-none-any.whl@0.7.3"
     assert judged(finding(), said("not_affected", product="pkg:generic/fadenstack-cli", **WHY), subject=wheel).addressed

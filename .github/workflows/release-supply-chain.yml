@@ -48,7 +48,12 @@
 #                   SBOMs, VEX/CSAF documents and third-party notices are never
 #                   covered.
 #   images          newline-separated image references; each is resolved to its
-#                   digest and everything is done by digest.
+#                   digest and everything is done by digest. A digest that names
+#                   an image index with more than one platform is split into its
+#                   platform images (tools/release/image_platforms.py): each gets
+#                   its own SBOM, scan, VEX, signature and SBOM attestation. The
+#                   index gets its signature and build provenance in
+#                   publish-index, after every platform image is published.
 #   signing         keyless | key | none, see "Signing".
 #   attest          GitHub artifact attestations (build provenance and SBOM),
 #                   taken only when the calling repository is public. Otherwise
@@ -106,7 +111,9 @@
 #            bundles verify with the public key.
 #   none     nothing is signed.
 #   Files get `cosign sign-blob --bundle` (<file>.sigstore.json); images get
-#   `cosign sign` and `cosign attest --type cyclonedx`. With attest on a public
+#   `cosign sign` and `cosign attest --type cyclonedx`. In a split index each
+#   platform image gets both, and the index gets `cosign sign` and the
+#   provenance. With attest on a public
 #   repository, actions/attest-build-provenance and actions/attest-sbom add
 #   GitHub attestations. Without them, tools/release/slsa_provenance.py writes
 #   the SLSA v1 provenance predicate (builder: the calling workflow's ref;
@@ -216,6 +223,7 @@ jobs:
     outputs:
       matrix: ${{ steps.subjects.outputs.matrix }}
       count: ${{ steps.subjects.outputs.count }}
+      indexes: ${{ steps.subjects.outputs.indexes }}
       visibility: ${{ steps.visibility.outputs.visibility }}
       attest_github: ${{ steps.visibility.outputs.attest_github }}
     steps:
@@ -301,6 +309,16 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
+      - name: Check out the release tools
+        if: ${{ inputs.images != '' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: fadenstack/fadenstack
+          ref: ${{ inputs.tools_ref }}
+          path: .release-tools
+          sparse-checkout: tools/release
+          persist-credentials: false
+
       - name: Select the files and resolve the images
         id: subjects
         shell: bash
@@ -333,11 +351,12 @@ jobs:
                 echo "::error::Two files are called $name"; exit 1
               fi
               subjects=$(echo "$subjects" | jq -c --arg id "f$index" --arg n "$name" --arg p "$path" \
-                '. + [{id: $id, kind: "file", name: $n, path: $p, repo: "", digest: ""}]')
+                '. + [{id: $id, kind: "file", name: $n, path: $p, repo: "", digest: "", index: "", platform: ""}]')
               index=$((index + 1))
             done < <(find files -type f | sort)
           fi
           index=0
+          indexes='[]'
           while IFS= read -r ref; do
             ref="${ref//$'\r'/}"
             [ -n "$ref" ] || continue
@@ -347,14 +366,36 @@ jobs:
             last="${repo##*/}"
             if [[ "$last" == *:* ]]; then repo="${repo%:*}"; fi
             echo "$ref -> $repo@$digest"
-            subjects=$(echo "$subjects" | jq -c --arg id "i$index" --arg n "$ref" --arg r "$repo" --arg d "$digest" \
-              '. + [{id: $id, kind: "image", name: $n, path: "", repo: $r, digest: $d}]')
-            index=$((index + 1))
+            # syft describes one platform of an index, the runner's. So an index with more than one platform
+            # becomes one subject per platform image: each gets its own SBOM, scan and VEX. The index itself gets
+            # its signature and build provenance in publish-index, once every platform image is published.
+            docker buildx imagetools inspect --raw "$repo@$digest" > "$RUNNER_TEMP/manifest.json"
+            platforms=$(python3 .release-tools/tools/release/image_platforms.py \
+              --manifest-file "$RUNNER_TEMP/manifest.json" --digest "$digest" --label "$ref")
+            if [ "$(echo "$platforms" | jq length)" -le 1 ]; then
+              # One platform: the index stays the subject, as before; syft is told its platform.
+              only=$(echo "$platforms" | jq -r '.[0].platform // ""')
+              subjects=$(echo "$subjects" | jq -c --arg id "i$index" --arg n "$ref" --arg r "$repo" --arg d "$digest" \
+                --arg p "$only" '. + [{id: $id, kind: "image", name: $n, path: "", repo: $r, digest: $d, index: "", platform: $p}]')
+              index=$((index + 1))
+            else
+              indexes=$(echo "$indexes" | jq -c --arg id "x$index" --arg n "$ref" --arg r "$repo" --arg x "$digest" \
+                '. + [{id: $id, name: $n, repo: $r, index: $x}]')
+              while IFS=$'\t' read -r child platform; do
+                platform="${platform//$'\r'/}"
+                echo "  $platform -> $repo@$child"
+                subjects=$(echo "$subjects" | jq -c --arg id "i$index" --arg n "$ref ($platform)" --arg r "$repo" \
+                  --arg d "$child" --arg x "$digest" --arg p "$platform" \
+                  '. + [{id: $id, kind: "image", name: $n, path: "", repo: $r, digest: $d, index: $x, platform: $p}]')
+                index=$((index + 1))
+              done < <(echo "$platforms" | jq -r '.[] | [.digest, .platform] | @tsv')
+            fi
           done <<< "$IMAGES"
           count=$(echo "$subjects" | jq length)
           [ "$count" -gt 0 ] || { echo "::error::No release files or images selected"; exit 1; }
           echo "matrix=$(echo "$subjects" | jq -c '{include: .}')" >> "$GITHUB_OUTPUT"
           echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "indexes=$(echo "$indexes" | jq -c .)" >> "$GITHUB_OUTPUT"
           {
             echo "### Release supply chain: $count deliverable(s)"
             echo
@@ -446,6 +487,8 @@ jobs:
           SUBJECT_PATH: ${{ matrix.path }}
           REPO: ${{ matrix.repo }}
           DIGEST: ${{ matrix.digest }}
+          PLATFORM: ${{ matrix.platform }}
+          INDEX: ${{ matrix.index }}
           ID: ${{ matrix.id }}
           PRODUCT: ${{ inputs.product }}
           VERSION: ${{ inputs.version }}
@@ -479,12 +522,18 @@ jobs:
           else
             short="${DIGEST#sha256:}"
             stem="${REPO##*/}-${short:0:12}"
-            "$SYFT" "registry:$REPO@$DIGEST" -o "cyclonedx-json@1.6=raw/$ID.cdx.json"
+            # syft gets the platform, so it neither picks nor refuses another. The package URL names it only for a
+            # platform image of a split index: an image with one platform keeps its package URL.
+            platform=()
+            if [ -n "$PLATFORM" ]; then platform=(--platform "$PLATFORM"); fi
+            arch=()
+            if [ -n "$INDEX" ]; then arch=(--platform "$PLATFORM"); fi
+            "$SYFT" "registry:$REPO@$DIGEST" "${platform[@]}" -o "cyclonedx-json@1.6=raw/$ID.cdx.json"
             docker buildx imagetools inspect --raw "$REPO@$DIGEST" > "raw/$ID.manifest.json"
             python3 "$tools/sbom_tr03183.py" enrich --input "raw/$ID.cdx.json" --output "$out/$stem.cdx.json" \
               --kind image --product "$PRODUCT" --version "$VERSION" --supplier-name "$SUPPLIER_NAME" \
               --supplier-url "$SUPPLIER_URL" --repository "$REPO" --digest "$DIGEST" \
-              --manifest-file "raw/$ID.manifest.json" --name "$REPO" --licence "$LICENCE"
+              --manifest-file "raw/$ID.manifest.json" --name "$REPO" --licence "$LICENCE" "${arch[@]}"
           fi
           echo "stem=$stem" >> "$GITHUB_OUTPUT"
           python3 "$tools/sbom_tr03183.py" validate --input "$out/$stem.cdx.json" --label "$NAME"
@@ -726,7 +775,8 @@ jobs:
           echo "path=$path" >> "$GITHUB_OUTPUT"
 
       - name: GitHub attestations (build provenance)
-        if: ${{ !inputs.dry_run && needs.plan.outputs.attest_github == 'true' }}
+        # A platform image of a split index has none: publish-index attests the index.
+        if: ${{ !inputs.dry_run && needs.plan.outputs.attest_github == 'true' && matrix.index == '' }}
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ matrix.kind == 'file' && matrix.path || '' }}
@@ -755,6 +805,7 @@ jobs:
           SUBJECT_PATH: ${{ matrix.path }}
           REPO: ${{ matrix.repo }}
           DIGEST: ${{ matrix.digest }}
+          INDEX: ${{ matrix.index }}
           SIGNING: ${{ inputs.signing }}
           ATTEST_GITHUB: ${{ needs.plan.outputs.attest_github }}
           SBOM_PATH: ${{ steps.sbom.outputs.path }}
@@ -770,7 +821,8 @@ jobs:
             args+=(--key "$RUNNER_TEMP/cosign.key" --signing-config "$RUNNER_TEMP/signing-config-no-tlog.json")
           fi
           provenance=false
-          if [ "$SIGNING" != none ] && [ "$ATTEST_GITHUB" != true ]; then
+          # A platform image of a split index has none: publish-index writes the index's.
+          if [ "$SIGNING" != none ] && [ "$ATTEST_GITHUB" != true ] && [ -z "$INDEX" ]; then
             provenance=true
             if [ "$KIND" = file ]; then
               python3 .release-tools/tools/release/slsa_provenance.py --subject-file "$SUBJECT_PATH" \
@@ -820,5 +872,115 @@ jobs:
           TAG: ${{ inputs.release_tag }}
         run: |
           set -euo pipefail
+          ls -l publish
+          gh release upload "$TAG" publish/* --repo "$GITHUB_REPOSITORY" --clobber
+
+  publish-index:
+    name: Sign the image index (${{ matrix.name }})
+    # Only for an index split into platform images, and only once every platform image of the run is signed and
+    # attested: a check of the tag then finds the signature and build provenance of a complete release.
+    if: ${{ !inputs.dry_run && needs.plan.outputs.indexes != '[]' }}
+    needs: [plan, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # gh release upload
+      id-token: write       # keyless signing and GitHub attestations
+      attestations: write   # GitHub attestations
+      packages: write       # signatures and attestations pushed next to the images
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.indexes) }}
+    steps:
+      - name: Check out the release tools
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: fadenstack/fadenstack
+          ref: ${{ inputs.tools_ref }}
+          path: .release-tools
+          sparse-checkout: tools/release
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Install cosign
+        if: ${{ inputs.signing != 'none' }}
+        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Prepare the signing key (no transparency log)
+        if: ${{ inputs.signing == 'key' }}
+        shell: bash
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.cosign_private_key }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$COSIGN_PRIVATE_KEY" > "$RUNNER_TEMP/cosign.key"
+          cosign signing-config create --out "$RUNNER_TEMP/signing-config-no-tlog.json"
+
+      - name: Sign the index and write the SLSA provenance
+        shell: bash
+        env:
+          NAME: ${{ matrix.name }}
+          REPO: ${{ matrix.repo }}
+          INDEX: ${{ matrix.index }}
+          SIGNING: ${{ inputs.signing }}
+          ATTEST_GITHUB: ${{ needs.plan.outputs.attest_github }}
+          COSIGN_PASSWORD: ${{ secrets.cosign_password }}
+          COSIGN_YES: "true"
+        run: |
+          set -euo pipefail
+          mkdir -p publish
+          if [ "$SIGNING" = none ]; then
+            echo "::notice::signing: none, nothing is signed"
+            exit 0
+          fi
+          args=()
+          if [ "$SIGNING" = key ]; then
+            args+=(--key "$RUNNER_TEMP/cosign.key" --signing-config "$RUNNER_TEMP/signing-config-no-tlog.json")
+          fi
+          # The index a tag resolves to, which `cosign verify <image>:<tag>` checks.
+          cosign sign "${args[@]}" "$REPO@$INDEX"
+          if [ "$ATTEST_GITHUB" != true ]; then
+            python3 .release-tools/tools/release/slsa_provenance.py --subject-digest "$REPO=$INDEX" \
+              --statement-out "$RUNNER_TEMP/provenance.statement.json" --predicate-out "$RUNNER_TEMP/provenance.predicate.json"
+            cosign attest "${args[@]}" --type slsaprovenance1 --predicate "$RUNNER_TEMP/provenance.predicate.json" \
+              "$REPO@$INDEX"
+            # The readable statement next to the signed attestation.
+            cp "$RUNNER_TEMP/provenance.statement.json" "publish/${NAME//[^A-Za-z0-9._-]/_}.provenance.intoto.json"
+          fi
+          rm -f "$RUNNER_TEMP/cosign.key"
+
+      - name: GitHub attestations (build provenance)
+        # After the signature: the provenance a check of the tag finds comes last.
+        if: ${{ needs.plan.outputs.attest_github == 'true' }}
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ matrix.repo }}
+          subject-digest: ${{ matrix.index }}
+          push-to-registry: true
+          create-storage-record: false
+
+      - name: Remove the signing key
+        # Also when a step above failed: on a self-hosted runner the file would outlive the job.
+        if: ${{ always() && inputs.signing == 'key' }}
+        shell: bash
+        run: rm -f "$RUNNER_TEMP/cosign.key"
+
+      - name: Upload the provenance to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [ -z "$(ls publish)" ]; then exit 0; fi
           ls -l publish
           gh release upload "$TAG" publish/* --repo "$GITHUB_REPOSITORY" --clobber

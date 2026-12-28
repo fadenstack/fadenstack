@@ -377,10 +377,19 @@ def _purl_parts(purl: str) -> tuple[str, str, str]:
     return unquote(name), unquote(version), unquote(repository)
 
 
+def _qualifier(purl: str, key: str) -> str:
+    """One qualifier of a package URL, decoded; "" when it has none."""
+    qualifiers = purl.partition("?")[2]
+    return unquote(next((q.partition("=")[2] for q in qualifiers.split("&") if q.startswith(f"{key}=")), ""))
+
+
 def _names(candidate: str, purl: str, *, parent: bool = False) -> str:
     """How *candidate* names *purl*: "exact" with its version, "any" without one, "" when it does not.
 
-    With *parent*, ``pkg:generic/<product>`` names every file of that product too.
+    With *parent*, ``pkg:generic/<product>`` names every file of that product too. A deliverable (*parent*) that
+    names an architecture (the ``arch`` qualifier of one platform image of a multi-platform image) names only an image
+    of that architecture, not one whose package URL names none. Packages are compared by architecture only where both
+    name one.
     """
     if not candidate or not purl:
         return ""
@@ -389,6 +398,9 @@ def _names(candidate: str, purl: str, *, parent: bool = False) -> str:
     if name != own_name and not (parent and not version and own_name.startswith(f"{name}/")):
         return ""
     if repository and own_repository and repository != own_repository:
+        return ""
+    arch, own_arch = _qualifier(candidate, "arch"), _qualifier(purl, "arch")
+    if arch and arch != own_arch and (parent or own_arch):
         return ""
     if not version:
         return "any"
