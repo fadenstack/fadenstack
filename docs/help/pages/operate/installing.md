@@ -100,6 +100,22 @@ faden runtime-images            # fetch what this release needs
 faden runtime-images --check    # what the server holds, and what is missing
 ```
 
+### Server and models on one machine
+
+If the server's host also runs the models, both share one Docker host. A break-in on one side then reaches the
+other. With the models on a second machine, each side needs its own break-in.
+
+To run models on the server's host, install with `faden deploy --local-node`. It installs a node agent on this host
+and joins it to the server. If the host has no network address of its own besides loopback, add
+`--local-node-advertise-host <address>`.
+
+The server marks this machine as its own. Its cluster's card
+[Memory for models beside the server](clusters.md#memory-for-models-beside-the-server) shows it as "Found
+automatically".
+
+A model you download in the console is stored twice on this host. One copy is in the server's model volume, the
+other in the machine's model store, each at full size.
+
 ## Sign in for the first time
 
 1. Open the address `faden deploy` printed, such as `https://ai.example.internal`.

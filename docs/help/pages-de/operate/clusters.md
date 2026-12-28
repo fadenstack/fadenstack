@@ -291,6 +291,9 @@ Die Head-Maschine bietet Ray dann keinen Beschleuniger an, daher laufen die Mode
 Nutzen Sie das, wenn die Head-Maschine auch den Fadenstack-Server beherbergt. Jedes Umschalten startet den Cluster
 und seine Modelle neu.
 
+Läuft der Fadenstack-Server auf einer Maschine des Clusters, kann jede Maschine des Clusters dort Arbeit ausführen.
+Ein Einbruch in eine von ihnen erreicht dann den Server.
+
 ## Speicher für Modelle neben dem Server {#memory-for-models-beside-the-server}
 
 Laufen Fadenstack-Server und Modelle auf einer Maschine, teilen sie sich deren Speicher. `faden tune` hält davon

@@ -276,6 +276,9 @@ On a cluster of two or more machines, you can switch off **Run models on the hea
 Ray no accelerator, so the models run on the other machines. Use this when the head machine also hosts the
 Fadenstack server. Switching it either way restarts the cluster and its models.
 
+If the Fadenstack server runs on one of the cluster's machines, every machine in the cluster can run work on it. A
+break-in on any of them then reaches the server.
+
 ## Memory for models beside the server
 
 When the Fadenstack server and models run on one machine, they share its memory. `faden tune` keeps a share of it
