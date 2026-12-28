@@ -179,6 +179,22 @@ def test_the_shape_check_wants_the_same_links_and_symbols() -> None:
             swap.check_shape(_shape(), _shape(**changed), "dec")
 
 
+def test_the_shape_check_takes_the_loader_only_for_the_stack_guard_on_aarch64() -> None:
+    arm = {"machine": "AArch64"}
+    guarded = ["__stack_chk_fail", "__stack_chk_guard", "free", "malloc"]
+    with_loader = ["libbrotlicommon-53534446.so.1.2.0", "libm.so.6", "libc.so.6", "ld-linux-aarch64.so.1"]
+    swap.check_shape(_shape(**arm), _shape(**arm, NEEDED=with_loader, imports=guarded), "dec")
+    for changes in (
+        {**arm, "NEEDED": with_loader, "imports": ["free", "malloc"]},  # no guard: nothing explains the loader
+        {"NEEDED": with_loader, "imports": guarded},  # another machine
+        {**arm, "NEEDED": [*with_loader, "libz.so.1"], "imports": guarded},  # one more entry
+        {**arm, "NEEDED": ["libc.so.6", "ld-linux-aarch64.so.1"], "imports": guarded},  # one entry missing
+    ):
+        before = _shape(**arm) if changes.get("machine") else _shape()
+        with pytest.raises(SystemExit, match="NEEDED"):
+            swap.check_shape(before, _shape(**changes), "dec")
+
+
 def test_the_record_gets_the_new_hash_and_size(tmp_path: Path) -> None:
     info = tmp_path / "pillow-13.0.0.dist-info"
     info.mkdir()
@@ -273,3 +289,34 @@ def test_the_record_holds_the_old_and_new_glibc_floor() -> None:
     assert '"old_glibc_floor": before[part]["glibc"], "new_glibc_floor": after[part]["glibc"]' in text
     assert '"glibc_floor_note": GLIBC_NOTE' in text
     assert "image's own C library" in swap.GLIBC_NOTE
+
+
+NM_UNDEFINED = """                 w __cxa_finalize@GLIBC_2.17
+                 w __gmon_start__
+                 U __stack_chk_fail@GLIBC_2.17
+                 U __stack_chk_guard@GLIBC_2.17
+                 U free
+                 U BrotliSharedDictionaryCreateInstance
+"""
+
+
+def test_the_shape_lists_imports_without_their_symbol_versions(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(*command: str) -> str:
+        if command[:3] == ("nm", "-D", "--undefined-only"):
+            return NM_UNDEFINED
+        if command[:2] == ("readelf", "-h"):
+            return "  Machine:                           AArch64\n"
+        return ""
+
+    monkeypatch.setattr(swap, "run", run)
+    shape = swap.shape(Path("libbrotlidec.so"))
+    assert shape["machine"] == "AArch64"
+    assert shape["imports"] == [
+        "BrotliSharedDictionaryCreateInstance", "__cxa_finalize", "__gmon_start__", "__stack_chk_fail",
+        "__stack_chk_guard", "free",
+    ]
+
+
+def test_the_record_holds_the_new_files_needed_entries() -> None:
+    text = (BASE / "swap_pillow_brotli.py").read_text(encoding="utf-8")
+    assert '"new_needed": after[part]["NEEDED"]' in text

@@ -8,7 +8,9 @@ carries that yet. So this script, run once after the image's last ``pip``/``uv``
 1. checks the source archive against PIN (the same pin as the Mac runtime, runtime-image/mac/deps.json);
 2. finds Pillow's two files and refuses unless they are Brotli 1.2.0 (a new wheel needs a new look);
 3. builds both libraries with the image's own compiler, under the same names, the same SONAME, NEEDED entries
-   and RPATH as the files they replace, exporting at least the same symbols (readelf and nm check it);
+   and RPATH as the files they replace, exporting at least the same symbols (readelf and nm check it). One extra
+   NEEDED entry is accepted: the dynamic loader on AArch64, when the file imports the stack protector's guard
+   (GUARD_LOADER);
 4. swaps the files in place and updates their lines in Pillow's RECORD;
 5. checks in a fresh interpreter that Pillow renders a WOFF2 font (faden-test.woff2, our own, see README.md)
    through the new decoder, and that the decoder says 1.2.1;
@@ -69,6 +71,11 @@ FLAGS = [
     "-O2", "-fPIC", "-shared", "-fvisibility=hidden", "-DNDEBUG", "-DBROTLI_SHARED_COMPILATION",
     "-Wl,--no-as-needed",
 ]
+#: On AArch64 the C library keeps the stack protector's guard, __stack_chk_guard, in its dynamic loader. A file
+#: built with the guard (Ubuntu's gcc adds -fstack-protector-strong by default) so names the loader in NEEDED, and
+#: the original, built without it, does not. Every dynamically linked process has the loader mapped already. So
+#: check_shape accepts that one entry, and only when the file imports the guard.
+GUARD_LOADER = {"AArch64": "ld-linux-aarch64.so.1"}
 
 #: Run in a fresh interpreter after the swap: Pillow renders the WOFF2 font through the swapped decoder.
 CHECK = r"""
@@ -126,8 +133,8 @@ def glibc_floor(path: Path) -> str:
 def shape(path: Path) -> dict:
     """What the dynamic linker sees of a library.
 
-    SONAME, NEEDED, RPATH and RUNPATH, machine, exported symbols, and the GLIBC floor (recorded, not
-    compared).
+    SONAME, NEEDED, RPATH and RUNPATH, machine, exported and imported symbols, and the GLIBC floor (recorded,
+    not compared).
     """
     dynamic = run("readelf", "-d", "-W", str(path))
     header = run("readelf", "-h", "-W", str(path))
@@ -142,8 +149,13 @@ def shape(path: Path) -> dict:
         for line in run("nm", "-D", "--defined-only", str(path)).splitlines()
         if line.split() and line.split()[-2] in {"T", "D", "R", "B"}
     )
+    imports = sorted({
+        line.split()[-1].split("@")[0]
+        for line in run("nm", "-D", "--undefined-only", str(path)).splitlines()
+        if line.split()
+    })
     return {
-        **entries, "machine": machine[1].strip() if machine else "", "symbols": symbols,
+        **entries, "machine": machine[1].strip() if machine else "", "symbols": symbols, "imports": imports,
         "glibc": glibc_floor(path),
     }
 
@@ -189,7 +201,11 @@ def check_shape(before: dict, after: dict, name: str) -> None:
     for key in ("SONAME", "RPATH", "RUNPATH", "machine"):
         if before[key] != after[key]:
             sys.exit(f"{name}: {key} is {after[key]}, the original has {before[key]}")
-    if sorted(before["NEEDED"]) != sorted(after["NEEDED"]):
+    needed = list(after["NEEDED"])
+    loader = GUARD_LOADER.get(after["machine"])
+    if loader in needed and loader not in before["NEEDED"] and "__stack_chk_guard" in after.get("imports", []):
+        needed.remove(loader)
+    if sorted(before["NEEDED"]) != sorted(needed):
         sys.exit(f"{name}: NEEDED is {after['NEEDED']}, the original has {before['NEEDED']}")
     missing = sorted(set(before["symbols"]) - set(after["symbols"]))
     if missing:
@@ -326,6 +342,7 @@ def main() -> None:
                 "old_sha256": old[part][0], "old_size": old[part][1],
                 "new_sha256": new[part][0], "new_size": new[part][1],
                 "soname": before[part]["SONAME"], "needed": before[part]["NEEDED"],
+                "new_needed": after[part]["NEEDED"],
                 "old_glibc_floor": before[part]["glibc"], "new_glibc_floor": after[part]["glibc"],
             }
             for part, path in originals.items()
