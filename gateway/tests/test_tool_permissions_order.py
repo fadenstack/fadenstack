@@ -164,11 +164,13 @@ def test_a_persons_allow_never_lifts_anything() -> None:
     ("web_search", True), ("the_*", True), ("mcp.github.*", True), ("mcp.github.delete_*", True),
     ("mcp.github.list", True), ("mcpx_*", True),
     ("*", False), ("we*", False), ("mcp*", False), ("mcp.*", False), ("mcp.git*", False), ("mcp..*", False),
+    ("mcp?*", False), ("[a-z]*", False), ("??????*", False), ("web_searc?", False), ("mcp.github.[a-z]*", False),
 ])
 def test_an_allow_that_spans_many_tools_lifts_nothing(pattern: str, lifts: bool) -> None:
     """F10: a row the backend would refuse (typed by hand, say) lifts nothing; one MCP server's tools do.
 
-    ``mcp.*`` and ``mcp*`` span every MCP server's tools; ``mcp.github.*`` names one server's.
+    ``mcp.*`` and ``mcp*`` span every MCP server's tools; ``mcp.github.*`` names one server's. ``?`` and ``[``
+    are wildcards too: ``mcp?*`` and ``[a-z]*`` would span nearly every tool.
     """
     assert tc.names_its_tools(pattern) is lifts
     rule = gov.Rule(id="a1", name="wide", pattern=pattern, action="allow", message="", category="tool_rule")

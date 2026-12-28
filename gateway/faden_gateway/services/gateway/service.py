@@ -2921,9 +2921,7 @@ class GatewayService:
             default=default, limit=limit, bypass_allowed=bypass_allowed,
         )
         tools = req.agent.agent.host_tool_contract if req.agent is not None else ()
-        class_rows = await self._read_rules(
-            lambda: tool_classes.class_rules.for_tenant(self.dao.session, auth.tenant_id),
-        )
+        class_rows = await self.tenant_class_rules(auth.tenant_id)
         if class_rows is None and not any(isinstance(c, gov.UnreadableRulesCheck) for c in req.checks):
             req.checks.append(gov.UnreadableRulesCheck())  # every call that would run asks (F7)
         # The admins' allow rules, read with the tool rules (``_governance_checks``), for ``permit``.
@@ -2939,6 +2937,15 @@ class GatewayService:
             allows=rule_check.allows() if rule_check is not None else (),
         )
         req.checks.append(ToolModeCheck(req.classifier, req.tool_mode.mode))
+
+    async def tenant_class_rules(self, tenant_id: str) -> tool_classes.TenantRules | None:
+        """The tenant's tool class rows, at most 30 s old; ``None`` when they cannot be read.
+
+        Through :meth:`_read_rules`: then every call that would run asks.
+        """
+        return await self._read_rules(
+            lambda: tool_classes.class_rules.for_tenant(self.dao.session, tenant_id),
+        )
 
     async def _read_rules(self, read: Callable[[], Awaitable[Any]]) -> Any:
         """*read*'s rules, or ``None`` when they cannot be read: then every call that would run asks (F7).

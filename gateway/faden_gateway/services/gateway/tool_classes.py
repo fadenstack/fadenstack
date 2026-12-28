@@ -205,7 +205,12 @@ def names_its_tools(pattern: str) -> bool:
     every tool. For MCP tools, the server's whole name before any ``*``: ``mcp.github.*`` passes, while
     ``mcp*``, ``mcp.*`` and ``mcp.git*`` span the tools of many MCP servers (ASVS 5.0 V2.2.1). An exact name
     passes. The backend's ``tool_patterns.check_allow_pattern`` and the console say the same.
+
+    A ``?`` or ``[`` never passes: ``fnmatchcase`` reads them as wildcards too (``mcp?*``, ``[a-z]*``), and
+    the backend refuses both in any pattern. So a row written past the backend lifts nothing (ASVS 5.0 V8.3.1).
     """
+    if "?" in pattern or "[" in pattern:
+        return False
     if "*" not in pattern:
         return True
     fixed = pattern.split("*", 1)[0]

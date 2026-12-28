@@ -2,8 +2,8 @@
 
 A statement that fails aborts a Postgres transaction. Each read of the rules runs in a savepoint of the
 request's session (``GatewayService._read_rules``), so the session reads and writes on: a tool round of a chat
-with a session id and the host-command check both ask, and the decision record says the rules were unreadable
-(ASVS 5.0 V16.5.2, V16.5.3). SQLite in the other tests does not abort a transaction on a failed statement, so
+with a session id, an agent's chat and the host-command check all ask, and the decision record says the rules
+were unreadable (ASVS 5.0 V16.5.2, V16.5.3). SQLite in the other tests does not abort a transaction on a failed statement, so
 these need Postgres (``FADEN_TEST_GATEWAY_DSN``).
 """
 
@@ -22,12 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from faden_gateway.db.dao.gateway_dao import GatewayDAO
 from faden_gateway.db.models.gateway import ChatSession, PolicyDecisionRecord, ToolClassification
 from faden_gateway.services.gateway import governance as gov
+from faden_gateway.services.gateway import tool_classes
 from tests.test_agent_routes import _Backend, _profile, backend  # noqa: F401 - backend: the fixture
 from tests.test_gateway_knowledge_tools import _call, _Model, _say
 from tests.test_gateway_pipeline_combined import ALIAS
 from tests.test_governance import EVENTS, _faden, _headers
 from tests.test_grant_limits import _seed_tool_model
 from tests.test_grants import (  # noqa: F401 - db_session and _fresh_rules: the fixtures
+    UPDATE_PAGE,
     _auth,
     _fresh_rules,
     _seed,
@@ -49,6 +51,20 @@ def unreadable(monkeypatch: pytest.MonkeyPatch) -> list[int]:
         raise AssertionError("unreachable")
 
     monkeypatch.setattr(gov.tool_rules, "for_tenant", failing)
+    return reads
+
+
+@pytest.fixture
+def classes_unreadable(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Every read of the tool classes runs a statement that fails on the request's session; how many ran."""
+    reads: list[int] = []
+
+    async def failing(session: AsyncSession, *_args: object, **_kwargs: object) -> tool_classes.TenantRules:
+        reads.append(1)
+        await session.execute(text("SELECT 1 / 0"))  # fails, and aborts the transaction it runs in
+        raise AssertionError("unreachable")
+
+    monkeypatch.setattr(tool_classes.class_rules, "for_tenant", failing)
     return reads
 
 
@@ -153,3 +169,33 @@ async def test_the_host_command_check_asks_while_the_rules_cannot_be_read(
     [record] = await _unreadable_records(db_session)
     assert (record.category, record.tool_id, record.outcome) == ("unavailable", "nc_actions_undo", "approval_required")
     assert body["decision_id"] == str(record.id)
+
+
+@pytest.mark.anyio
+@needs_postgres
+@pytest.mark.parametrize("accepting", [False, True], ids=["sdk-accepts-off", "sdk-accepts-on"])
+async def test_an_agents_chat_asks_while_the_tool_classes_cannot_be_read(  # noqa: PLR0917 - fixtures
+    accepting: bool, fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession,  # noqa: F811, FBT001
+    monkeypatch: pytest.MonkeyPatch, backend: _Backend, classes_unreadable: list[int],  # noqa: F811
+) -> None:
+    """In Auto the agent's write tool runs unasked; with the tool classes unreadable it asks, and says why.
+
+    The agent's route read the classes for the SDK tools an admin accepted before the pipeline, outside the
+    savepoint: the failed read ended the request with a server error, the person unasked and nothing on file.
+    It reads them only while an accept counts (not in 0.7.5), and then through the savepoint.
+    """
+    monkeypatch.setattr(tool_classes, "SDK_ACCEPTED_COUNTS", accepting)
+    await _seed(db_session)
+    backend.put(_profile(host_tool_contract=({"name": "update_page", "risk": "write"},)))
+    fastapi_app.state.agent_directory.invalidate()
+    _Model(monkeypatch, _call("update_page", {"page": 3}))
+    r = await client.post("/v1/agents/eplan-assistant/chat/completions", json={
+        "model": "x", "stream": True, "tools": [UPDATE_PAGE], "messages": [{"role": "user", "content": "Fix it."}],
+    }, headers={**_auth(), "X-Faden-Tool-Mode": "auto", **EVENTS})
+    assert r.status_code == 200, r.text
+    assert classes_unreadable, "the classes were read, and the read failed"
+    marks = [e["value"] for e in _faden(r.text) if e.get("name") == "faden.approval_required"]
+    assert [m["decidedBy"] for m in marks] == [{"kind": "unavailable"}]
+    assert "could not be read" in marks[0]["message"]
+    [record] = await _unreadable_records(db_session)
+    assert (record.category, record.tool_id) == ("unavailable", "update_page")

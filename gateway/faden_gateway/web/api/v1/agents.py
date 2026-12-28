@@ -474,9 +474,12 @@ async def agent_chat_completions(
     auth = dataclasses.replace(auth, knowledge=tuple(agent.agent.knowledge) or None)
     held: list[dict[str, Any]] = []
     # The SDK tools an admin accepted for this agent pass its contract (the class rows, at most 30 s old).
-    accepted = tool_classes.accepted_sdk_tools(
-        await tool_classes.class_rules.for_tenant(service.dao.session, auth.tenant_id), agent.agent.id,
-    )
+    # While no accept counts (0.7.5) the rows are not read here. Rows that cannot be read accept nothing:
+    # the pipeline reads them again, and every call that would run asks (owner decision, 28 Dec 2026).
+    accepted: frozenset[str] = frozenset()
+    if tool_classes.SDK_ACCEPTED_COUNTS:
+        rows = await service.tenant_class_rules(auth.tenant_id)
+        accepted = tool_classes.accepted_sdk_tools(rows if rows is not None else (), agent.agent.id)
 
     def prepare(payload: dict[str, Any]) -> dict[str, Any]:
         shaped, held_now = apply_agent(
