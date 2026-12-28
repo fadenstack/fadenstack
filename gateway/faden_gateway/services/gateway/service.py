@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import math
 import mimetypes
 import re
 import time
@@ -900,11 +901,36 @@ def _tool_arguments(call: dict[str, Any]) -> dict[str, Any]:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def _no_key_twice(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """An object of *pairs*; a key given twice raises, as parsers differ on which one counts.
+
+    Keys that differ only in case count as the same: a client may bind arguments case-insensitively.
+    """
+    if len({key.casefold() for key, _ in pairs}) != len(pairs):
+        raise ValueError("a key given twice")
+    return dict(pairs)
+
+
+def _not_json(name: str) -> Any:
+    """``NaN``, ``Infinity`` and ``-Infinity``: Python reads them, JSON has no such numbers."""
+    raise ValueError(f"{name} is not JSON")
+
+
+def _finite(text: str) -> float:
+    """A JSON number with a fraction or exponent; one too large for a float (``1e999``) raises."""
+    value = float(text)
+    if math.isinf(value):
+        raise ValueError("a number too large to read")
+    return value
+
+
 def _arguments_unread(call: Mapping[str, Any]) -> bool:
     """Whether *call* has arguments the gateway cannot read as a JSON object (ASVS 5.0 V8.3.1).
 
     Its checks then saw ``{}`` (:func:`_tool_arguments`), where a client's lenient parser may still find
-    arguments. None at all (``""`` or missing) is ``{}`` and is read.
+    arguments. So are arguments other parsers may read otherwise: a key given twice at any depth (Python
+    keeps the last, others the first; case ignored), ``NaN`` or ``Infinity``, and a number too large for a
+    float. None at all (``""`` or missing) is ``{}`` and is read.
     """
     raw = (call.get("function") or {}).get("arguments")
     if raw is None or raw == "" or isinstance(raw, Mapping):
@@ -912,7 +938,8 @@ def _arguments_unread(call: Mapping[str, Any]) -> bool:
     if not isinstance(raw, str):
         return True
     try:
-        return not isinstance(json.loads(raw), dict)
+        read = json.loads(raw, object_pairs_hook=_no_key_twice, parse_constant=_not_json, parse_float=_finite)
+        return not isinstance(read, dict)
     except (ValueError, RecursionError):  # ValueError: also a number of over 4300 digits
         return True
 
