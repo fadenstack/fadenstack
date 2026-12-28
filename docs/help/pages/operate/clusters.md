@@ -78,7 +78,7 @@ Open **Clusters** and select the cluster.
 | A summary | **Machines** up, **Accelerators**, **Free accelerators**, **Deployments**. |
 | **How this cluster is wired** | The machines and how they connect. Select a machine to see what it runs, and to **Drain** it or **Remove from cluster**. If the server collects the cluster's metrics, **Open the metrics dashboard** opens its Grafana dashboard. |
 | **Models on this cluster** | Each deployment with its state and copies. |
-| Cards | The **Runtime**, **Model traffic**, **Traffic between machines**, **Models on the head machine** (two or more machines) and **Where the machines get models**. |
+| Cards | The **Runtime**, **Model traffic**, **Traffic between machines**, **Models on the head machine** (two or more machines), **Memory for models beside the server** (not on a single Mac) and **Where the machines get models**. |
 | **Advanced** | The **Health checks** the server ran, **Change the network**, and the raw status. |
 
 When a deployment on the cluster fails to start, a banner at the top says so, with the message the engine gave.
@@ -275,6 +275,28 @@ Both are explained in [HTTPS and trust](https.md#model-traffic-the-gateway-and-t
 On a cluster of two or more machines, you can switch off **Run models on the head machine**. The head then offers
 Ray no accelerator, so the models run on the other machines. Use this when the head machine also hosts the
 Fadenstack server. Switching it either way restarts the cluster and its models.
+
+## Memory for models beside the server
+
+When the Fadenstack server and models run on one machine, they share its memory. `faden tune` keeps a share of it
+for models. On a machine whose GPU uses the host's memory, a DGX Spark for example, the share starts at
+70 %. Elsewhere it is
+0: nothing is checked.
+
+1. To change the share, run `faden tune --model-reserve-pct <share>` with a value from `0` to `0.9` (`0.7` is 70 %).
+   Then run `faden up` to start the backend with it.
+2. On the cluster's page, find the card **Memory for models beside the server**.
+3. If the server's machine shows **Found automatically**, you are done. Otherwise, for example after an
+   upgrade, tick that machine and select **Save**.
+
+The console then refuses to save, raise or start a model there when the cluster's models together would pass the
+share.
+
+??? info "More about the share for models"
+    - Only the server's machine is checked. Copies that Ray places freely among several machines are not counted.
+    - A new model saved there without a memory share gets the room left, at most 80 %. With less than 10 % left, it
+      is refused.
+    - A single Mac has no card: see [Serve models on a Mac](../administer/serve-on-a-mac.md).
 
 ## Where the machines get models
 
