@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import http.server
 import ssl
+import sys
 import threading
 from collections.abc import Iterator
 from pathlib import Path
@@ -384,7 +385,8 @@ def _mac(monkeypatch: pytest.MonkeyPatch, *, silicon: bool = True, root: bool = 
     """A Mac as the release path sees it; returns the install commands it runs."""
     monkeypatch.setattr(local_node.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(local_node, "apple_silicon", lambda: silicon)
-    monkeypatch.setattr(local_node.os, "geteuid", lambda: 0 if root else 501)
+    # Windows has no os.geteuid; the Mac path that calls it never runs there.
+    monkeypatch.setattr(local_node.os, "geteuid", lambda: 0 if root else 501, raising=False)
     monkeypatch.setattr(local_node.sys, "stdin", type("S", (), {"isatty": lambda _s: tty})())
     monkeypatch.setattr(local_node, "_fetch_install_line", lambda _url, _ca: "#!/bin/sh\n")
     monkeypatch.setattr(local_node, "_run", lambda cmd, **_kw: sudo_n)
@@ -434,6 +436,7 @@ def test_a_mac_runs_the_install_line_with_sudo(
     assert "No enrollment token" not in capsys.readouterr().out
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX permission bits")
 def test_the_script_root_runs_lies_in_a_folder_of_the_users_own(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
@@ -477,6 +480,7 @@ def test_passwordless_sudo_needs_no_terminal(monkeypatch: pytest.MonkeyPatch) ->
     assert run[0][:2] == ["sudo", "sh"]
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="quotes a POSIX path, as a Mac shell reads it")
 def test_without_a_terminal_the_command_is_printed(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path,
 ) -> None:
