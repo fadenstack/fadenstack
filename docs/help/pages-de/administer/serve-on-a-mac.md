@@ -150,7 +150,7 @@ die interne SSD.
   Agent nicht erlaubt ist, und gibt den genauen Befehl aus, den ein Administrator einmal ausführt. Ein neuer Build des
   Agenten hat einen neuen Pfad und braucht den Befehl womöglich erneut.
 - **Ports:** Erlauben Sie die Modell-Ports **8100-8999** vom Server aus und **9468** für Metriken. Metriken sind
-  unverschlüsseltes HTTP; machen Sie 9468 daher nur aus dem Netz des Servers erreichbar. Ab Agent-Version 0.3.1 verlangt
+  unverschlüsseltes HTTP; machen Sie 9468 daher nur aus dem Netz des Servers erreichbar. Ab Agent-Version 0.3.3 verlangt
   der Port das Token des Servers; davor antwortet er ohne Anmeldung, wie unter Linux.
 
 Beispiel für einen Mac, den der Server unter `192.0.2.10` erreicht:
