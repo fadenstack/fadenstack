@@ -1336,7 +1336,8 @@ class ToolModeCheck:
     """The chat's tool mode, as a governance check on each tool call.
 
     Hidden tools are not offered (``_offer_by_mode``); one called anyway is
-    refused here. A tool the mode asks about waits for the user.
+    refused here. A tool the mode asks about waits for the user, unless an admin's ``allow`` rule lifts the
+    question (``tool_classes.permit``: read and write tools only, never an author's question).
     """
 
     name = "tool_mode"
@@ -1350,8 +1351,8 @@ class ToolModeCheck:
         self.mode = mode
 
     async def check(self, ctx: gov.GovernanceContext) -> gov.GovernanceDecision | None:
-        tool = self.classifier.classify(ctx.tool_id or "")
-        decision = tool_classes.decide(self.mode, tool)
+        found = tool_classes.permit(self.mode, self.classifier, ctx.tool_id or "")
+        tool, decision = found.tool, found.decision
         if decision is tool_classes.Decision.RUN:
             return None
         return gov.GovernanceDecision(
@@ -1360,6 +1361,10 @@ class ToolModeCheck:
             category="tool_mode",
             message=tool_classes.reason(self.mode, decision, tool.approval, open_world=tool.open_world is True),
             policy_name=f"Tool mode {self.mode.value}",
+            decided_by={
+                "kind": "author" if tool.approval in ("always", "ask") else "mode", "mode": self.mode.value,
+                "toolClass": tool.tool_class.value, "classSource": tool.source,
+            },
         )
 
 
@@ -2845,16 +2850,39 @@ class GatewayService:
             default=default, limit=limit, bypass_allowed=bypass_allowed,
         )
         tools = req.agent.agent.host_tool_contract if req.agent is not None else ()
+        class_rows = await self._read_rules(
+            lambda: tool_classes.class_rules.for_tenant(self.dao.session, auth.tenant_id),
+        )
+        if class_rows is None and not any(isinstance(c, gov.UnreadableRulesCheck) for c in req.checks):
+            req.checks.append(gov.UnreadableRulesCheck())  # every call that would run asks (F7)
+        # The admins' allow rules, read with the tool rules (``_governance_checks``), for ``permit``.
+        rule_check = next((c for c in req.checks if isinstance(c, gov.ToolRuleCheck)), None)
         req.classifier = tool_classes.Classifier(
-            rules=await tool_classes.class_rules.for_tenant(self.dao.session, auth.tenant_id),
+            rules=class_rows if class_rows is not None else tool_classes.TenantRules(),
             gateway_tools=frozenset(_GATEWAY_TOOLS),
             contract={str(t.get("name", "")): str(t.get("risk") or "") for t in tools} if req.agent else None,
             annotations=annotations,
             approvals={str(t.get("name", "")): str(t["approval"]) for t in tools if t.get("approval")},
             # An SDK's tool an admin accepted counts for that agent alone (tool_classes.Classifier, step 4).
             agent_id=req.agent.agent.id if req.agent is not None else None,
+            allows=rule_check.allows() if rule_check is not None else (),
         )
         req.checks.append(ToolModeCheck(req.classifier, req.tool_mode.mode))
+
+    async def _read_rules(self, read: Callable[[], Awaitable[Any]]) -> Any:
+        """*read*'s rules, or ``None`` when they cannot be read: then every call that would run asks (F7).
+
+        A savepoint where the request's session holds other work, so a failed read undoes nothing else and
+        the session goes on (as ``audit._write``). ASVS 5.0 V16.5.3: fail closed, never open.
+        """
+        session = self.dao.session
+        step = session.begin_nested if session.in_transaction() else session.begin
+        try:
+            async with step():
+                return await read()
+        except Exception:
+            logger.exception("Tool rules unreadable; every tool call that would run asks")
+            return None
 
     async def _grant_snapshot(self, req: _Prepared, auth: AuthContext) -> None:
         """``faden.grants`` before the answer when the device has live grants for the agent (sdk/40 A2.1).
@@ -2889,7 +2917,7 @@ class GatewayService:
     def _hidden(self, req: _Prepared, name: str) -> bool:
         if req.tool_mode is None or req.classifier is None:
             return False
-        decision = tool_classes.decide(req.tool_mode.mode, req.classifier.classify(name))
+        decision = tool_classes.permit(req.tool_mode.mode, req.classifier, name).decision
         return decision is tool_classes.Decision.HIDDEN
 
     def _asked_unheard(self, req: _Prepared, name: str) -> bool:
@@ -2906,7 +2934,7 @@ class GatewayService:
             return False
         if req.tool_mode is None or req.classifier is None:
             return True
-        decision = tool_classes.decide(req.tool_mode.mode, req.classifier.classify(name))
+        decision = tool_classes.permit(req.tool_mode.mode, req.classifier, name).decision
         return decision is not tool_classes.Decision.RUN
 
     def _offer_by_mode(self, req: _Prepared, egress: dict[str, Any]) -> dict[str, Any]:
@@ -2943,10 +2971,17 @@ class GatewayService:
         return out
 
     async def _governance_checks(self, auth: AuthContext) -> list[Any]:
-        """EE's checks and the tenant's tool rules; empty in a plain core install without rules."""
+        """EE's checks, the tenant's tool rules and the person's own; empty in a core install without rules.
+
+        Rules that cannot be read make every call that would run ask (``gov.UnreadableRulesCheck``, F7).
+        """
         checks: list[Any] = list(extension_registry.governance_checks)
-        rules = await gov.tool_rules.for_tenant(self.dao.session, auth.tenant_id)
-        if rules:
+        rules = await self._read_rules(
+            lambda: gov.tool_rules.for_tenant(self.dao.session, auth.tenant_id, auth.user_id),
+        )
+        if rules is None:
+            checks.append(gov.UnreadableRulesCheck())
+        elif rules:
             checks.append(gov.ToolRuleCheck(rules))
         return checks
 
@@ -2987,8 +3022,8 @@ class GatewayService:
         )
         verdict = await gov.decide(req.checks, ctx)
         assert req.classifier is not None and req.tool_mode is not None  # noqa: S101
-        classified = req.classifier.classify(name)
-        decision = tool_classes.decide(req.tool_mode.mode, classified)
+        found = tool_classes.permit(req.tool_mode.mode, req.classifier, name)
+        classified, decision = found.tool, found.decision
         blocked = decision is tool_classes.Decision.HIDDEN or bool(
             verdict and verdict.blocked
         )
@@ -3074,7 +3109,9 @@ class GatewayService:
                 continue
             decision_id, _ = await gov.record(self.dao.session, ctx, verdict, text=None)
             req.client_tools.discard(name)
-            req.faden_leading.append(gov.tool_denied_event({}, name, verdict.decision.message, decision_id))
+            req.faden_leading.append(gov.tool_denied_event(
+                {}, name, verdict.decision.message, decision_id, decided_by=verdict.decision.decided_by,
+            ))
         if len(kept) == len(tools):
             return
         payload = {k: v for k, v in req.payload.items() if k != "tools"}
@@ -3111,11 +3148,25 @@ class GatewayService:
             if verdict is None:
                 if not recheck:
                     await self._bypass_evidence(req, auth, call, name)
+                    await self._note_lifted(req, ctx, name)
                 continue
             if await self._covered(req, auth, call, name, verdict, recheck=recheck):
                 continue
             found[call.get("id", "")] = (name, verdict)
         return found
+
+    async def _note_lifted(self, req: _Prepared, ctx: gov.GovernanceContext, name: str) -> None:
+        """Record a call that runs unasked only because an admin's ``allow`` rule lifted the question.
+
+        One decision record per such call, naming the rule (id and pattern): what let it run is on file
+        (F12). Nothing for a call the mode runs anyway. On a session of its own, as every record during a
+        stream; a record that cannot be written does not stop the call.
+        """
+        if req.tool_mode is None or req.classifier is None:
+            return
+        rule = tool_classes.permit(req.tool_mode.mode, req.classifier, name).lifted_by
+        if rule is not None:
+            await gov.record_on_own_session(self.dao.session.bind, ctx, gov.lifted_verdict(rule), text=None)
 
     def _grant_call(self, req: _Prepared, call: dict[str, Any], name: str, side: str) -> grants.Call:
         """*call* as a grant is checked against it: its class, its author's ``approval``, place and level.
@@ -3251,6 +3302,7 @@ class GatewayService:
                     approval_id, call, name, verdict.decision.message, timeout,
                     tool_class=tool_class, rule=rule, open_world=self._open_world_of(req, name),
                     arguments=arguments, arguments_sha256=digest, index=_call_index(req, calls, call),
+                    decided_by=verdict.decision.decided_by,
                 ))
                 while await pending.answer(within=keepalive) is None and not pending.expired:
                     yield gov.KEEPALIVE
@@ -3353,6 +3405,7 @@ class GatewayService:
                 continue
             if verdict is None:
                 await self._bypass_evidence(req, auth, call, name, side="client")
+                await self._note_lifted(req, ctx, name)
                 continue
             if not unread and not _told_by_place(calls, call):
                 grant_id = await self._covered(req, auth, call, name, verdict, side="client")
@@ -3367,11 +3420,13 @@ class GatewayService:
                 )
             message = verdict.decision.message
             index = _call_index(req, calls, call)
+            decided_by = verdict.decision.decided_by
             events.append(
-                gov.tool_denied_event(call, name, message, decision_id, index=index) if verdict.blocked
+                gov.tool_denied_event(call, name, message, decision_id, index=index, decided_by=decided_by)
+                if verdict.blocked
                 else gov.client_approval_event(
                     call, name, message, decision_id, tool_class=self._class_of(req, name), rule=rule,
-                    open_world=self._open_world_of(req, name), index=index,
+                    open_world=self._open_world_of(req, name), index=index, decided_by=decided_by,
                 ),
             )
         return events
@@ -3439,6 +3494,8 @@ class GatewayService:
             if verdict is None:
                 if _arguments_unread(call):
                     withheld.add(place)
+                else:
+                    await self._note_lifted(req, ctx, name)
                 continue
             withheld.add(place)
             if verdict.blocked or verdict.check != ToolModeCheck.name:
@@ -3568,7 +3625,9 @@ class GatewayService:
         decision_id = None
         if verdict.blocked or answer is None or changed:
             decision_id, _ = await gov.record_on_own_session(self.dao.session.bind, ctx, verdict, text=None)
-        event = gov.tool_denied_event(call, name, message, decision_id, index=index)
+        event = gov.tool_denied_event(
+            call, name, message, decision_id, index=index, decided_by=verdict.decision.decided_by,
+        )
         if req.faden_events:
             req.faden_pending.append(event)
         return gov.denied_result(name, message, unchecked=verdict.decision.category == gov.UNAVAILABLE)

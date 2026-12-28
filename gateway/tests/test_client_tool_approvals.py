@@ -80,8 +80,13 @@ async def test_a_call_of_a_client_tool_a_rule_asks_about_is_marked_and_recorded(
     events = _faden(r.text) if stream else r.json()["faden"]["events"]
     [mark] = _marks(events)
     assert mark == {
-        "toolCallId": "call_1", "toolCallName": "get_weather", "message": "Weather lookups need your OK.",
+        "toolCallId": "call_1", "toolCallName": "get_weather",
+        "message": 'Weather lookups need your OK. (rule "get_*", set by your administrator)',
         "decisionId": mark["decisionId"], "toolClass": "unknown", "rule": True,
+        "decidedBy": {
+            "kind": "rule", "level": "admin", "action": "approval_required", "pattern": "get_*",
+            "ruleId": mark["decidedBy"]["ruleId"],
+        },
     }
     [decision] = await _decisions(db_session)
     assert (decision.stage, decision.tool_id, decision.outcome) == ("tool", "get_weather", "approval_required")

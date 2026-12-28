@@ -416,7 +416,10 @@ async def test_an_ask_first_rule_added_while_the_mode_asked_refuses_the_approved
         "model": ALIAS, "stream": True, "messages": [{"role": "user", "content": "When?"}]})
     r, status = await asyncio.wait_for(asyncio.gather(ask, _answer_when_asked(client, True, first=add_rule)), 10)
     assert status == 200 and knowledge.searches == [], "approved for the mode, not for the rule"
-    told = "The tool policy changed before this call ran: Searching needs a second look."
+    told = (
+        "The tool policy changed before this call ran: Searching needs a second look. "
+        '(rule "knowledge_*", set by your administrator)'
+    )
     assert told in model.sent[1]["messages"][-1]["content"]
     assert any(e.get("name") == "faden.tool_denied" and e["value"]["message"] == told for e in _faden(r.text))
 

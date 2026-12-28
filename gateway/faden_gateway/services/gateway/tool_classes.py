@@ -176,6 +176,23 @@ class Classified:
 
 
 @dataclass(frozen=True, slots=True)
+class AllowRule:
+    """An admin's ``allow`` tool rule, as :func:`permit` reads it: which tools, and for which agent."""
+
+    id: str
+    pattern: str
+    #: The rule holds for this agent only; ``None``: for every agent and plain chats.
+    agent_id: str | None = None
+    #: The rule's name, for admins and auditors.
+    name: str = ""
+
+    def covers(self, name: str, agent_id: str | None) -> bool:
+        """Whether the rule matches the tool *name* in a request of *agent_id* (``fnmatch``, as any rule)."""
+        for_agent = self.agent_id is None or self.agent_id == agent_id
+        return for_agent and fnmatch.fnmatchcase(name, self.pattern)
+
+
+@dataclass(frozen=True, slots=True)
 class ClassRule:
     """A classification row: an admin's rule, core's seeded default, or an SDK's tool an admin accepted.
 
@@ -322,6 +339,13 @@ class Classifier:
     approvals: Mapping[str, str] | None = None
     #: The agent of the request: an SDK's tool an admin accepted counts only for that agent (step 4).
     agent_id: str | None = None
+    #: The admins' ``allow`` tool rules of the tenant, for :func:`permit` (never a person's own: they only
+    #: tighten).
+    allows: tuple[AllowRule, ...] = ()
+
+    def allowed_by(self, name: str) -> AllowRule | None:
+        """The first admin ``allow`` rule that matches *name* in this request; ``None`` without one."""
+        return next((r for r in self.allows if r.covers(name, self.agent_id)), None)
 
     def classify(self, name: str) -> Classified:
         found = self._classify(name)
@@ -434,6 +458,47 @@ class_rules = ClassRules()
 
 #: The priority of a seeded default row: exact names, so it only orders the console's list.
 DEFAULT_PRIORITY = 1000
+
+@dataclass(frozen=True, slots=True)
+class Permit:
+    """What the gateway does with a call of a tool: :func:`decide`, with an admin's ``allow`` on top."""
+
+    decision: Decision
+    tool: Classified
+    #: The admin's ``allow`` rule that turned the mode's question into a run; ``None`` when none did.
+    lifted_by: AllowRule | None = None
+
+
+#: The classes an admin's ``allow`` lifts the question for: never a destructive or an unknown tool.
+_LIFTED_CLASSES = frozenset({ToolClass.READ, ToolClass.WRITE})
+
+
+def permit(mode: ToolMode, classifier: Classifier, name: str) -> Permit:
+    """What *mode* does with a call of *name*: :func:`decide`, then an admin's ``allow`` rule.
+
+    The gateway decides (ASVS 5.0 V8.3.1). An ``allow`` that matches (:meth:`Classifier.allowed_by`) turns a
+    question into a run only where all of these hold:
+
+    - the mode asks; a tool the mode hides stays hidden (Off hides every tool);
+    - the tool is ``read`` or ``write``: a destructive or unknown tool still asks outside a Bypass grant;
+    - its author set no ``approval`` of ``always`` or ``ask``: the author's question stands.
+
+    Below Auto this includes the question an open-world tool gets (:func:`asks_as_open_world`): owner
+    decision, 27 Dec 2026. A deny or an "ask first" rule that also matches still decides: those are
+    ``governance.ToolRuleCheck``'s, and the most restrictive verdict wins. A Bypass grant covers what it
+    covered before; an ``allow`` adds nothing there.
+    """
+    tool = classifier.classify(name)
+    decision = decide(mode, tool)
+    if (
+        decision is Decision.ASK
+        and tool.tool_class in _LIFTED_CLASSES
+        and tool.approval not in ("always", "ask")
+        and (rule := classifier.allowed_by(name)) is not None
+    ):
+        return Permit(Decision.RUN, tool, rule)
+    return Permit(decision, tool)
+
 
 #: The profile feature that tells an SDK it may declare its own tools in the app's manifest (``sdk_tools``).
 SDK_TOOLS_DECLARE_FEATURE = "sdk_tools.declare"
