@@ -174,7 +174,7 @@ Eine Kopie, die nicht umziehen kann, nennt den Grund:
 | It needs … GPU; the most another machine has free is … GPU. | Anderswo sind nicht genug Beschleuniger frei |
 | It needs about … of GPU memory; the most another machine has free is … | Anderswo ist nicht genug GPU-Speicher frei |
 
-**Eine Kopie, die nicht umziehen kann, wird nicht anderswo neu gestartet.** Wenn Sie bestätigen, senkt das Leeren
+**Eine Kopie, die nicht umziehen kann, läuft nicht anderswo weiter.** Wenn Sie bestätigen, senkt das Leeren
 die Kopienzahl des Modells um seine Kopien auf dieser Maschine, und die Seite der Bereitstellung zeigt die niedrigere
 Zahl. Das Modell läuft mit weniger Kopien, bis Sie das Leeren beenden. Ein Modell, dessen Kopien alle auf dieser
 Maschine liegen, stoppt und zeigt **Gestoppt**. Es behält seine Zahl für den nächsten Start.
