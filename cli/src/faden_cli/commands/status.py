@@ -5,9 +5,11 @@ from __future__ import annotations
 import click
 from rich.table import Table
 
-from faden_cli.core.compose import build_context_from_config, ps as compose_ps
-from faden_cli.core.console import console
-from faden_cli.core.settings import load_config
+from faden_cli.core import marking
+from faden_cli.core.compose import build_context_from_config
+from faden_cli.core.compose import ps as compose_ps
+from faden_cli.core.console import console, info, warning
+from faden_cli.core.settings import FadenConfig, load_config
 
 
 def _health_style(health: str) -> str:
@@ -30,6 +32,23 @@ def _state_style(state: str) -> str:
     return mapping.get(state.lower(), state) if state else "—"
 
 
+def _marking_line(cfg: FadenConfig, *, as_json: bool) -> None:
+    """Content marking when it is off: a warning without a recorded decision, else who switched it off, when.
+
+    With ``--json`` only the warning, on stderr, so the JSON on stdout stays as it is.
+    """
+    found = marking.state(cfg)
+    if found is None or not found.off:
+        return
+    if as_json:
+        if found.unrecorded:
+            click.echo(f"Warning: {found.problem()}", err=True)
+    elif found.unrecorded:
+        warning(found.problem())
+    else:
+        info(found.note())
+
+
 @click.command("status")
 @click.option("--json", "as_json", is_flag=True, help="Output raw JSON from docker compose.")
 def status_cmd(*, as_json: bool) -> None:
@@ -43,10 +62,12 @@ def status_cmd(*, as_json: bool) -> None:
         import json
 
         click.echo(json.dumps([s.__dict__ for s in services], indent=2))
+        _marking_line(cfg, as_json=True)
         return
 
     if not services:
         console.print("[dim]No running services found.[/dim]")
+        _marking_line(cfg, as_json=False)
         return
 
     table = Table(
@@ -69,3 +90,4 @@ def status_cmd(*, as_json: bool) -> None:
 
     console.print(table)
     console.print(f"\n[dim]{len(services)} service(s)[/dim]")
+    _marking_line(cfg, as_json=False)

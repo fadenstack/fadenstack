@@ -117,6 +117,8 @@ interface ClusterData {
 
 /** How often the screens that show moving state re-read it. */
 const LIVE_REFRESH_MS = 10_000;
+/** Pools change more slowly than the machines in them. */
+const POOLS_REFRESH_MS = 30_000;
 
 const EMPTY: ClusterData = {
   cluster: null,
@@ -172,11 +174,15 @@ export default function ClusterDetailPage() {
     [id],
     { initialValue: [] as EnvironmentNode[], refreshMs: LIVE_REFRESH_MS },
   );
+  // Placements fill and free pools as models start and stop.
   const pools = useAsyncData(() => inferenceApi.listEnvironmentPools(id!), [id], {
     initialValue: [] as ComputePool[],
+    refreshMs: POOLS_REFRESH_MS,
   });
+  // Machine states and heartbeats: stored rows, so a poll never waits on a machine.
   const fleet = useAsyncData(() => nodesApi.list(), [], {
     initialValue: [] as ManagedNode[],
+    refreshMs: LIVE_REFRESH_MS,
   });
   const deployments = useAsyncData(
     () =>

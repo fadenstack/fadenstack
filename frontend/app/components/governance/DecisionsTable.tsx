@@ -14,7 +14,7 @@ import { agentsApi, type Agent } from "~/api/agents";
 import { governanceApi, type DecisionStage, type PolicyDecision } from "~/api/governance";
 import { DataTable, type ColumnDef } from "~/components/DataTable";
 import { formatDateTime } from "~/lib/dates";
-import { useAsyncData } from "~/lib/useAsyncData";
+import { LIST_REFRESH_MS, useAsyncData } from "~/lib/useAsyncData";
 import { usePrincipalNames } from "~/lib/usePrincipalNames";
 
 const STAGES: DecisionStage[] = ["input", "output", "tool"];
@@ -45,7 +45,8 @@ export function DecisionsTable() {
         agent_id: agentId || undefined,
       }),
     [stage, outcome, agentId],
-    { initialValue: [] as PolicyDecision[] },
+    // Decisions are made as agents work, not on this page.
+    { initialValue: [] as PolicyDecision[], refreshMs: LIST_REFRESH_MS },
   );
   const agents = useAsyncData(agentsApi.list, [], { initialValue: [] as Agent[] });
   const agentName = (id: string | null) => (id ? (agents.data.find((a) => a.id === id)?.name ?? id) : "—");

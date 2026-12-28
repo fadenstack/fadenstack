@@ -11,6 +11,12 @@
  */
 import { useState, useEffect, useCallback, useRef, type DependencyList } from "react";
 
+/**
+ * For lists that grow while people work elsewhere (chats, decisions, sign-ins):
+ * a new row shows within half a minute, without a reload.
+ */
+export const LIST_REFRESH_MS = 30_000;
+
 export interface AsyncState<T> {
   /** Resolved data — `initialValue` until the first successful load. */
   data: T;

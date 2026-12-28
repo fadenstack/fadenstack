@@ -164,6 +164,27 @@ def test_a_required_key_whose_line_is_lost_keeps_its_file(tmp_path: Path) -> Non
     assert (folder / "FADEN_GATEWAY_ENCRYPTION_KEY_PREVIOUS").read_bytes() == b"", "a finished rotation's old key goes"
 
 
+def test_an_add_on_key_the_record_lists_keeps_its_file_when_its_line_is_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An add-on's sealing key is not required; `faden logs` after a lost line emptied its last copy."""
+    from faden_cli.core import registry  # noqa: PLC0415
+
+    monkeypatch.setattr(registry, "SECRET_FILE_KEYS", [])
+    monkeypatch.setattr(registry, "RECORDED_KEYS", [])
+    registry.extend_secret_files(["FADEN_AUTH_SECRETS_KEY", "FADEN_EE_LICENSE"])
+    registry.extend_recorded_keys(["FADEN_AUTH_SECRETS_KEY"])
+    ctx = _install(tmp_path, {**KEYS, "FADEN_AUTH_SECRETS_KEY": "auth-key", "FADEN_EE_LICENSE": "licence"})
+    ctx.write_secret_files(starts=False)
+    write_env_file(tmp_path / ".env", KEYS)
+
+    assert ctx.write_secret_files(starts=False) == [], "not required to start"
+
+    folder = tmp_path / "secrets"
+    assert (folder / "FADEN_AUTH_SECRETS_KEY").read_text(encoding="utf-8") == "auth-key"
+    assert (folder / "FADEN_EE_LICENSE").read_bytes() == b"", "no key, so its file follows .env"
+
+
 def test_up_refuses_without_a_required_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ran: list[list[str]] = []
     monkeypatch.setattr(compose, "_run", lambda cmd, **_k: ran.append(cmd))

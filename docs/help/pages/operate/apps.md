@@ -77,6 +77,32 @@ Under **Apps** on **Updates** you can download files that point an app at this s
 ??? info "When this server uses its own certificate authority"
     For the Office add-ins, also download `/install/ca.crt` from the server and put it at `%PROGRAMDATA%\Fadenstack\Office\fadenstack-ca.crt` on each computer.
 
+## Allowed app websites {#allowed-app-websites}
+
+Some apps run in a web page, such as the Nextcloud app in your own Nextcloud. List that website here, and its apps can
+sign in and use their agents.
+
+1. In the console, open **Settings** › **General**.
+2. In the card **Authentication / Allowed app websites**, enter the websites in **Allowed app websites**, separated
+   by commas.
+3. Select **Save**.
+
+On the command line: `faden app-origins list`, `faden app-origins add <origin>...` and
+`faden app-origins remove <origin>...`.
+
+Each entry is one exact address: `https://host` or `https://host:port`. `http://` is allowed only for `localhost`,
+`127.0.0.1` and `[::1]`. At most 50 entries fit.
+
+Only administrators can change the list. A change applies within 10 seconds, but
+a browser that is already open can keep the old answer for up to 10 minutes.
+
+When a public website calls a server on a private address, Chrome may ask once for "local network access".
+
+??? info "What a listed website can reach"
+    Apps in its pages can reach the health check, password sign-in, app sign-ins and their own agent routes,
+    `/v1/agents/<agent>/`. Pages of any other website, listed or not, cannot read what the console, admin and cookie
+    routes answer. A cookie gives them no access, because the server never sends `Access-Control-Allow-Credentials`.
+
 ## A server without internet access
 
 Download `apps.json` and `apps.json.sig` from `https://fadenstack.com/updates/v1/` on another computer and upload them on **Updates**, under **No internet on this server?**, as for the release list (see [A server without internet access](upgrading.md#a-server-without-internet-access)). Or copy them unchanged, with the release list, to your own web server and set **Release list address** to it.

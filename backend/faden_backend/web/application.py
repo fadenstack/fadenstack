@@ -19,6 +19,7 @@ from faden_backend.services.extensions import load_plugin
 from faden_backend.services.system_settings.runtime_sync import FollowSettings
 from faden_backend.settings import settings
 from faden_backend.web.api.router import api_router
+from faden_backend.web.app_origins import AppOriginsCors, backend_allowed
 from faden_backend.web.lifespan import lifespan_setup
 from faden_backend.web.middleware import (
     HostPrefixedSignInMiddleware,
@@ -133,6 +134,10 @@ def get_app() -> FastAPI:
     app.add_middleware(AuditContextMiddleware)
     # Over HTTPS the sign-in cookie is __Host-fapiauth; everything inside reads it as fapiauth.
     app.add_middleware(HostPrefixedSignInMiddleware)
+    # Apps in pages of the websites an administrator listed may call the app routes (ASVS 5.0 V3.4.2).
+    # Outside every layer but the runtimes network check below, so a refusal from any of them still names the
+    # origin and the app can read why. That check answers no browser of a listed website.
+    app.add_middleware(AppOriginsCors, allowed=backend_allowed)
     # Outermost: over the runtimes network only the gateway's calls are answered (web/middleware.py).
     app.add_middleware(RuntimesNetworkMiddleware)
 

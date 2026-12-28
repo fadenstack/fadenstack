@@ -190,7 +190,7 @@ def test_a_restore_refuses_a_key_made_up_for_a_line_the_backup_lacks(tmp_path: P
     write_env_file(tmp_path / ".env", {**backup_env, MASTER: "the-backups-master-key", MCP: "made-up-after-restore"})
 
     with pytest.raises(secret_files.KeyFileDiffers) as caught:
-        restore_cmd._refuse_made_up_keys(tmp_path, tmp_path / ".env", source)
+        restore_cmd._refuse_made_up_keys(tmp_path, tmp_path / ".env", (source / ".env.bak").read_bytes())
 
     assert caught.value.names == [MCP], "the backup's own master key may replace the file's"
 
@@ -202,7 +202,7 @@ def test_a_restore_takes_the_backups_keys(tmp_path: Path) -> None:
     write_env_file(source / ".env.bak", {**KEYS, MASTER: "the-backups-master-key"})
     write_env_file(tmp_path / ".env", {**KEYS, MASTER: "the-backups-master-key"})
 
-    restore_cmd._refuse_made_up_keys(tmp_path, tmp_path / ".env", source)
+    restore_cmd._refuse_made_up_keys(tmp_path, tmp_path / ".env", (source / ".env.bak").read_bytes())
 
 
 # ── Where the right value is: the messages ──

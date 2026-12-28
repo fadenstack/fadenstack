@@ -152,14 +152,16 @@ class NodeControlService:
         version: str | None,
     ) -> dict[str, Any]:
         token_hash = self._hash(enrollment_token)
-        token_row = await self._dao.get_usable_enrollment_token(token_hash=token_hash)
-        if token_row is None:
+        # Claimed before anything is provisioned, in one statement: a second
+        # join with the same token waits for this one, then is refused.
+        token_id = await self._dao.claim_enrollment_token(token_hash=token_hash)
+        if token_id is None:
             raise PermissionError("Enrollment token is invalid or expired.")
 
         node, payload = await self._provision_node(
             agent_id=agent_id, host=host, capabilities=capabilities, version=version
         )
-        await self._dao.mark_enrollment_token_used(token_row, node_id=node.id)
+        await self._dao.record_enrollment_token_node(token_id, node_id=node.id)
         return payload
 
     async def _provision_node(

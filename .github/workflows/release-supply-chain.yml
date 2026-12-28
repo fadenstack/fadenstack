@@ -21,11 +21,12 @@
 #              repository's OpenVEX file and writes an OpenVEX document for the
 #              release (findings without a statement are under_investigation)
 #              and a CSAF 2.0 csaf_vex document for each `affected` statement.
-#              Unless dry_run, two kinds of finding fail the run: one that a
-#              statement calls `fixed` although the scan still finds it, and one
-#              with CVSS >= 7.0 (or OSV severity HIGH or CRITICAL, or none at
-#              all) for which a fix exists. Only `not_affected` with a reason
-#              passes then. A flaw without a fix passes and is named.
+#              Unless dry_run, these findings fail the run: one that a statement
+#              calls `fixed` although the scan still finds it; one for which a
+#              fix exists, whatever its severity; and one with CVSS >= 7.0 (or
+#              OSV severity HIGH or CRITICAL, or none at all) for which OSV does
+#              not say which versions are affected. Only `not_affected` with a
+#              reason passes then. A flaw without a fix passes and is named.
 #   Scorecard  OpenSSF Scorecard of the calling repository (never published).
 #   Signatures, provenance, upload (only when dry_run is false): see "Signing".
 #
@@ -55,6 +56,12 @@
 #                   signed by the `signing` mode.
 #   vex_file        the repository's OpenVEX file (default .vex/openvex.json); a
 #                   missing file means no statements.
+#   exceptions_file the owner's recorded exceptions (default .vex/exceptions.json);
+#                   a missing file means none. An exception lets a flaw through
+#                   only with an `affected` statement, only while OSV lists the
+#                   fixes it names, none of them on our line, and only until its
+#                   end date: at most 90 days on, 30 for a high, critical or
+#                   unrated flaw (vex_csaf.py).
 #   scorecard       run OpenSSF Scorecard (default true).
 #   dry_run         default TRUE. See "Dry run".
 #   tools_ref       the full commit SHA of fadenstack/fadenstack that holds
@@ -112,8 +119,8 @@
 # run as usual, but nothing leaves the runner: no signing (keyless would write
 # to Rekor), no attestation, no registry push, no `gh release` write and no
 # artifact upload. The sign-and-publish job is skipped. Everything produced is
-# summarised in the job logs and in $GITHUB_STEP_SUMMARY. The high-severity
-# fail rule is reported only. A system OSV did not answer for fails a dry run
+# summarised in the job logs and in $GITHUB_STEP_SUMMARY. The fail rule is
+# reported only. A system OSV did not answer for fails a dry run
 # too.
 
 name: Release supply chain
@@ -165,6 +172,10 @@ on:
         required: false
         type: string
         default: .vex/openvex.json
+      exceptions_file:
+        required: false
+        type: string
+        default: .vex/exceptions.json
       scorecard:
         required: false
         type: boolean
@@ -218,6 +229,7 @@ jobs:
           TOOLS_REF: ${{ inputs.tools_ref }}
           SUPPLIER_URL: ${{ inputs.supplier_url }}
           VEX_FILE: ${{ inputs.vex_file }}
+          EXCEPTIONS_FILE: ${{ inputs.exceptions_file }}
           DRY_RUN: ${{ inputs.dry_run }}
           HAS_KEY: ${{ secrets.cosign_private_key != '' && secrets.cosign_password != '' }}
         run: |
@@ -229,6 +241,7 @@ jobs:
           [[ "$TOOLS_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::tools_ref must be a full 40-character commit SHA"; exit 1; }
           [[ "$SUPPLIER_URL" =~ ^https://[^[:space:]]+$ ]] || { echo "::error::supplier_url must be an https URL"; exit 1; }
           [[ "$VEX_FILE" != /* && "$VEX_FILE" != *..* ]] || { echo "::error::vex_file must be a path inside the repository"; exit 1; }
+          [[ "$EXCEPTIONS_FILE" != /* && "$EXCEPTIONS_FILE" != *..* ]] || { echo "::error::exceptions_file must be a path inside the repository"; exit 1; }
           if [ "$DRY_RUN" != true ]; then
             [ -n "$TAG" ] || { echo "::error::release_tag is required unless dry_run is true"; exit 1; }
             if [ "$SIGNING" = key ] && [ "$HAS_KEY" != true ]; then
@@ -364,7 +377,9 @@ jobs:
       - name: Check out the calling repository (the VEX file)
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
-          sparse-checkout: ${{ inputs.vex_file }}
+          sparse-checkout: |
+            ${{ inputs.vex_file }}
+            ${{ inputs.exceptions_file }}
           sparse-checkout-cone-mode: false
           persist-credentials: false
 
@@ -512,6 +527,7 @@ jobs:
           SUPPLIER_NAME: ${{ inputs.supplier_name }}
           SUPPLIER_URL: ${{ inputs.supplier_url }}
           VEX_FILE: ${{ inputs.vex_file }}
+          EXCEPTIONS_FILE: ${{ inputs.exceptions_file }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
@@ -520,7 +536,7 @@ jobs:
           args=()
           if [ "$DRY_RUN" = true ]; then args+=(--dry-run); fi
           python3 .release-tools/tools/release/vex_csaf.py --osv "raw/$ID.osv.json" --vex "$VEX_FILE" \
-            --out-dir "$out" --stem "$STEM" --product "$PRODUCT" --version "$VERSION" --subject-purl "$purl" \
+            --exceptions "$EXCEPTIONS_FILE" --out-dir "$out" --stem "$STEM" --product "$PRODUCT" --version "$VERSION" --subject-purl "$purl" \
             --author "$SUPPLIER_NAME" --author-url "$SUPPLIER_URL" --label "$NAME" "${args[@]}"
 
       - name: Summarise what was produced

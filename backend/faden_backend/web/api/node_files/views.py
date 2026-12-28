@@ -429,12 +429,24 @@ async def node_ray_tls_certificate(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail="Ray TLS is off for that cluster.",
             )
-        binding = (((environment.observed_status_json or {}).get("resolved_fabric") or {})
-                   .get("node_bindings") or {}).get(str(node.id)) or {}
+        fabric = (environment.observed_status_json or {}).get("resolved_fabric") or {}
+        bindings = fabric.get("node_bindings") or {}
+        binding = bindings.get(str(node.id)) or {}
+        # The addresses Ray dials this machine by (environment.py, head_address):
+        # its fabric address from the server's plan, and the address the server
+        # has for it. Not the hostname the machine reports in its capabilities,
+        # which Ray never dials. The address the server has comes from the
+        # machine too (the heartbeat's advertise_host), so it is left out when
+        # it is another member's fabric address: no machine gets a certificate
+        # for an address Ray reaches another member by. ASVS 5.0 V12.3.5.
+        others = {
+            str(other.get("ip"))
+            for key, other in bindings.items()
+            if key != str(node.id) and isinstance(other, dict) and other.get("ip")
+        }
         names = [
             str(binding.get("ip") or ""),
-            *store_names(node),
-            str((node.capabilities_json or {}).get("hostname") or ""),
+            *(name for name in store_names(node) if name not in others),
             "127.0.0.1",
             "localhost",
         ]
