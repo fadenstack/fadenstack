@@ -105,6 +105,8 @@ contributors, MIT License; the full text is `docs/theme/assets/licenses/zensical
 - **The provenance image and the `-cpu` and `-gpu` PII images** contain libgomp, which torch brings. It is under
   GPL-3.0-or-later with the GCC Runtime Library Exception; source: [GCC](https://gcc.gnu.org/). The linux/amd64
   images have libgomp from GCC 8.5.0. The linux/arm64 images (provenance and `-cpu` PII) have libgomp from GCC 13.3.0.
+  Their torch also brings libgfortran from GCC 8.5.0 (AlmaLinux 8.10 package build 8.5.0-28.el8_10.alma.1), under the
+  same licence and with the same source.
 - **The provenance image for linux/arm64** contains the dynamic loader of the GNU C Library 2.28 (AlmaLinux 8 package
   build 2.28-251.el8_10.40), which torchvision brings. It is under LGPL-2.1-or-later. The sources are
   [glibc 2.28](https://ftp.gnu.org/gnu/glibc/glibc-2.28.tar.xz) and
