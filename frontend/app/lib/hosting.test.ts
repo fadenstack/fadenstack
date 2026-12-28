@@ -221,7 +221,7 @@ describe("beside the server", () => {
     expect(shareBesideServer(beside(0.25), 2, 1)).toBe(0.12);
   });
 
-  it("fills nothing in for a share as the size, without the room, or below the least share", () => {
+  it("fills nothing in where a copy is sized to a share, without the room, or below the least share", () => {
     expect(shareBesideServer(beside(0.25), 0.5, 1)).toBeNull();
     expect(shareBesideServer(null, 1, 1)).toBeNull();
     expect(shareBesideServer(beside(0.05), 1, 1)).toBeNull();
@@ -232,5 +232,11 @@ describe("beside the server", () => {
     expect(copiesBesideServer(beside(0.25))).toBe(2);
     expect(copiesBesideServer(beside(0.3))).toBe(3);
     expect(copiesBesideServer(beside(0.05))).toBe(0);
+    // Just under three least shares, where the two roundings part: the copies offered each still get one.
+    const edge = beside(0.3 - 5e-8);
+    expect(Math.floor(edge.room / edge.min_share + 1e-6)).toBe(3);
+    expect(shareBesideServer(edge, 1, 3)).toBeNull();
+    expect(copiesBesideServer(edge)).toBe(2);
+    expect(shareBesideServer(edge, 1, 2)).toBe(0.14);
   });
 });

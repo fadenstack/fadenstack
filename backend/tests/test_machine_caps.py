@@ -599,3 +599,22 @@ async def test_a_spec_the_room_cannot_be_read_from_does_not_hide_the_cluster(
 
     assert len(listed) == 1
     assert listed[0].beside_server is None
+
+
+async def test_a_failed_database_read_for_the_room_leaves_the_session_usable(
+    deployment_env, dbsession: AsyncSession, reserve, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqlalchemy import text  # noqa: PLC0415
+
+    reserve(0.7)
+    env, _dep, _node = await _one_box(dbsession, deployment_env, server_host_machine=str(node_id(deployment_env)))
+
+    async def failing(session: AsyncSession, environment: InferenceEnvironment) -> None:
+        await session.execute(text("SELECT * FROM no_such_table_for_the_room"))
+
+    monkeypatch.setattr(machine_caps, "room_beside_server", failing)
+
+    listed = [c for c in await cluster_hardware(dbsession) if c.environment_id == str(env.id)]
+
+    assert listed[0].beside_server is None
+    assert (await dbsession.execute(text("SELECT 1"))).scalar() == 1  # not "current transaction is aborted"

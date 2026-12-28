@@ -142,7 +142,9 @@ async def cluster_hardware(session: Any) -> list[ClusterHardware]:
         beside_server: dict[str, Any] | None = None
         if driver == "ray":
             try:
-                beside_server = await machine_caps.room_beside_server(session, env)
+                # A savepoint: a failed read rolls back to it, and the session stays usable for the rest.
+                async with session.begin_nested():
+                    beside_server = await machine_caps.room_beside_server(session, env)
             except Exception:  # noqa: BLE001 - the form's hint, never a reason to hide the clusters
                 log.warning("The room beside the server could not be read for cluster %s.", env.id, exc_info=True)
         clusters.append(ClusterHardware(

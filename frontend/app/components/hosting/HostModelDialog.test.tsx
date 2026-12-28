@@ -527,7 +527,7 @@ describe("HostModelDialog beside the server", () => {
     renderDialog({ repoId: "Qwen/Qwen3-8B" });
 
     expect(
-      await screen.findByText("Beside the server, the models there leave room for 1 copy, with 15% of the accelerator's memory."),
+      await screen.findByText("Beside the server, there is room for 1 copy, with 15% of the accelerator's memory."),
     ).toBeInTheDocument();
     expect(screen.queryByText(/room for 1 copy at this size/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByTestId("host-next"));
@@ -550,7 +550,7 @@ describe("HostModelDialog beside the server", () => {
 
     expect(
       await screen.findByText(
-        "Beside the server, the models there leave room for up to 2 copies. At the number set here, each gets 25% of the accelerator's memory.",
+        "Beside the server, there is room for up to 2 copies. At the number set here, each gets 25% of the accelerator's memory.",
       ),
     ).toBeInTheDocument();
     const copies = screen.getByTestId("host-copies");
@@ -558,7 +558,7 @@ describe("HostModelDialog beside the server", () => {
     await userEvent.type(copies, "2");
     expect(
       await screen.findByText(
-        "Beside the server, the models there leave room for up to 2 copies. At the number set here, each gets 12% of the accelerator's memory.",
+        "Beside the server, there is room for up to 2 copies. At the number set here, each gets 12% of the accelerator's memory.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(screen.getByTestId("host-next"));
@@ -573,7 +573,7 @@ describe("HostModelDialog beside the server", () => {
 
     expect(
       await screen.findByText(
-        "Beside the server, the models there leave less than 10% of the accelerator's memory. Stop one of them or lower its share first.",
+        "Beside the server, less than 10% of the accelerator's memory is free. Stop a model on the server's machine or lower its share first.",
       ),
     ).toBeInTheDocument();
   });

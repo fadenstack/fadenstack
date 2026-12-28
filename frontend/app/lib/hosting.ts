@@ -201,7 +201,10 @@ export function shareBesideServer(
 
 /** How many copies of one whole accelerator each get at least the least share beside the server. */
 export function copiesBesideServer(beside: BesideServer): number {
-  return Math.max(0, Math.floor(beside.room / beside.min_share + 1e-6));
+  let copies = Math.max(0, Math.floor(beside.room / beside.min_share + 1e-6));
+  // The same rounding as the share itself, so the most copies offered each still get one.
+  while (copies > 0 && shareBesideServer(beside, 1, copies) === null) copies -= 1;
+  return copies;
 }
 
 /** The size the fit check planned, or the smallest there is. */

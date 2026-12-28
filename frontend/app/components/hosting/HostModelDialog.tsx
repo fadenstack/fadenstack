@@ -260,7 +260,8 @@ export function HostModelDialog({
   // A share set in the form or as an extra flag is the operator's: the server fills nothing in.
   const parsedExtra = parseExtraFlags(extra);
   const shareSet =
-    config.gpu_memory_utilization !== undefined || parsedExtra.config.gpu_memory_utilization !== undefined;
+    config.gpu_memory_utilization !== undefined ||
+    (!pictures && parsedExtra.config.gpu_memory_utilization !== undefined); // a picture model's extra text is not sent
   const beside = shareSet ? null : (chosen?.beside_server ?? null);
   // Copies of one accelerator share it beside the server; larger ones still take whole accelerators.
   const besideFor = (value: number) => beside !== null && value === 1;
