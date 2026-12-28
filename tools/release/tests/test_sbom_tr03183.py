@@ -89,6 +89,34 @@ def test_image_purl_and_hashes(tmp_path: Path) -> None:
     assert prop(main, "bsi:component:filename") == []
 
 
+def test_one_platform_of_an_index_names_its_architecture(tmp_path: Path) -> None:
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(b'{"schemaVersion": 2, "layers": [], "config": {}}')
+    digest = "sha256:" + hashlib.sha256(manifest.read_bytes()).hexdigest()
+    doc = sbom.enrich(
+        raw(), kind="image", product="backend", version="0.7.5",
+        supplier_name="Example GmbH", supplier_url="https://example.invalid",
+        manifest_file=manifest, repository="ghcr.io/fadenstack/backend", digest=digest, platform="linux/arm64",
+        now=NOW,
+    )
+    assert doc["metadata"]["component"]["purl"] == (
+        f"pkg:oci/backend@{digest}?arch=arm64&repository_url=ghcr.io/fadenstack/backend"
+    )
+    assert sbom.image_purl("ghcr.io/a/b", digest, "linux/arm/v7") == f"pkg:oci/b@{digest}?arch=arm&repository_url=ghcr.io/a/b"
+
+
+@pytest.mark.parametrize("platform", ["arm64", "linux/", "Linux/arm64", "linux/arm64/v8/x", "linux/arm64&x=1"])
+def test_a_malformed_platform_is_rejected(tmp_path: Path, platform: str) -> None:
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(b'{"schemaVersion": 2, "layers": []}')
+    digest = "sha256:" + hashlib.sha256(manifest.read_bytes()).hexdigest()
+    with pytest.raises(sbom.SbomError, match="--platform"):
+        sbom.enrich(
+            raw(), kind="image", product="p", version="1", supplier_name="x", supplier_url="https://x.invalid",
+            manifest_file=manifest, repository="ghcr.io/a/b", digest=digest, platform=platform,
+        )
+
+
 def test_image_digest_mismatch_is_rejected(tmp_path: Path) -> None:
     manifest = tmp_path / "manifest.json"
     manifest.write_bytes(b"other bytes")

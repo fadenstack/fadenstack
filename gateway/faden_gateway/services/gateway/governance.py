@@ -326,7 +326,8 @@ class ToolRules:
         rows = (await session.execute(
             select(ToolRule)
             .where(whose, ToolRule.enabled.is_(True))
-            .order_by(ToolRule.priority, ToolRule.created_at),
+            .order_by(ToolRule.priority, ToolRule.created_at)
+            .execution_options(populate_existing=True),  # not the rows this request session read before
         )).scalars().all()
         rules = tuple(
             Rule(id=str(r.id), name=r.name, pattern=r.tool_pattern, action=r.action,

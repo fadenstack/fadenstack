@@ -35,6 +35,7 @@
     "dark": "Cambiar a modo oscuro"
   },
   "nav": {
+    "server_certificate": "Certificado del servidor",
     "dashboard": "Panel",
     "containers_group": "Contenedores",
     "containers": "Contenedores",
@@ -1035,6 +1036,7 @@
       "approvals": "Aprobaciones"
     },
     "groups": {
+      "app_origins": "Sitios web de aplicaciones permitidos",
       "auth": "Auth",
       "infrastructure": "Infraestructura",
       "pii": "PII",
@@ -6261,6 +6263,51 @@
       "agent": "Agente",
       "agent_help": "Déjelo vacío para todos sus agentes y chats, o escriba el ID de un agente.",
       "every_agent": "Todos los agentes"
+    }
+  },
+  "server_certificate": {
+    "intro": "Los dispositivos que abren este servidor por HTTPS deben confiar en su certificado. Si el servidor usa su propia autoridad de certificación, instale el certificado de esa autoridad una vez en cada dispositivo. Los navegadores y las aplicaciones se conectan entonces sin advertencia.",
+    "none": "Este servidor no usa una autoridad de certificación propia: HTTPS está desactivado, o su certificado procede de un emisor público en el que los dispositivos ya confían. No hay nada que instalar.",
+    "failed": "No se pudieron cargar los datos del certificado del servidor. Vuelva a cargar la página para intentarlo de nuevo.",
+    "download": "Descargar el certificado (ca.crt)",
+    "public_only": "El archivo contiene solo el certificado público, nunca una clave. Un dispositivo que confía en él acepta todo certificado que emita esta autoridad: instálelo solo en dispositivos que usen este servidor.",
+    "fingerprint": "Huella SHA-256",
+    "compare": "Su dispositivo muestra la misma huella en los detalles del certificado. Para asegurarse de que el archivo no se cambió por el camino, compárela con el valor leído en el propio servidor, en la carpeta tls de la instalación:",
+    "steps_title": "Instalarlo en sus dispositivos",
+    "terminal": "O en un terminal:",
+    "terminal_admin": "O en un terminal abierto como administrador:",
+    "os": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "android": "Android",
+      "ios": "iPhone y iPad"
+    },
+    "steps": {
+      "windows": {
+        "1": "Abra el ca.crt descargado y elija Instalar certificado.",
+        "2": "Elija Equipo local y después Colocar todos los certificados en el siguiente almacén.",
+        "3": "Elija Entidades de certificación raíz de confianza y termine."
+      },
+      "macos": {
+        "1": "Abra el ca.crt descargado. Acceso a Llaveros lo añade; elija el llavero Sistema.",
+        "2": "Abra allí el certificado, despliegue Confiar y ponga Al utilizar este certificado en Confiar siempre."
+      },
+      "linux": {
+        "1": "Debian y Ubuntu:",
+        "2": "Fedora y Red Hat:",
+        "3": "Firefox tiene su propia lista: Ajustes, Privacidad y seguridad, Certificados, Ver certificados, Autoridades, Importar."
+      },
+      "android": {
+        "1": "Abra Ajustes, Seguridad (o Seguridad y privacidad), Más ajustes de seguridad, Cifrado y credenciales.",
+        "2": "Elija Instalar un certificado, después Certificado de CA, y seleccione ca.crt.",
+        "3": "Los nombres de los menús varían según el fabricante y la versión de Android."
+      },
+      "ios": {
+        "1": "Abra ca.crt en Safari y permita la descarga del perfil.",
+        "2": "Abra Ajustes, General, VPN y gestión de dispositivos, e instale el perfil.",
+        "3": "Después abra Ajustes, General, Información, Ajustes de confianza de certificados y active la confianza total para él."
+      }
     }
   }
 }

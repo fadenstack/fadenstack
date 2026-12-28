@@ -46,6 +46,19 @@ UNREAD = {
     "json-array": '[{"page": 13}]',
     "huge-number": '{"page": 13, "id": ' + "1" * 5000 + "}",
 }
+#: Arguments that parsers read differently: the gateway's checks see page 1 or no number, a first-key or
+#: lenient parser page 13.
+TWO_WAYS = {
+    "key-twice": '{"page": 13, "page": 1}',
+    "nested-key-twice": '{"edit": {"page": 13, "page": 1}}',
+    "nan": '{"page": NaN}',
+    "infinity": '{"page": Infinity}',
+    "minus-infinity": '{"page": -Infinity}',
+    "key-twice-in-another-case": '{"page": 1, "Page": 13}',
+    "nested-key-in-another-case": '{"edit": {"PAGE": 13, "page": 1}}',
+    "number-too-large": '{"page": 13, "size": 1e999}',
+    "negative-number-too-large": '{"page": 13, "size": -1e999}',
+}
 MESSAGE = "The gateway could not read this call's arguments, so it needs your approval."
 
 
@@ -93,6 +106,18 @@ def test_arguments_that_are_not_a_json_object_are_unread(raw: str) -> None:
     assert _tool_arguments(call) == {}
 
 
+@pytest.mark.parametrize("raw", TWO_WAYS.values(), ids=TWO_WAYS)
+def test_arguments_that_parsers_read_differently_are_unread(raw: str) -> None:
+    assert _arguments_unread(_raw_call("update_page", raw))
+
+
+@pytest.mark.parametrize("raw", ['{"page": 13, "note": {"page": 1}}', '{"pages": [13, 13], "page": 1}',
+                                 '{"page": 13, "size": 1.5e300}'],
+                         ids=["same-key-at-two-depths", "same-value-twice", "large-number"])
+def test_a_key_once_at_each_depth_is_read(raw: str) -> None:
+    assert not _arguments_unread(_raw_call("update_page", raw))
+
+
 @pytest.mark.parametrize("arguments", ["", None, "{}", '{"page": 3}', {"page": 3}],
                          ids=["empty", "none", "empty-object", "object", "parsed"])
 def test_no_arguments_and_an_object_are_read(arguments: Any) -> None:
@@ -103,7 +128,7 @@ def test_no_arguments_and_an_object_are_read(arguments: Any) -> None:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize(("as_sent", "stream"), ROUTES, ids=ROUTE_IDS)
-@pytest.mark.parametrize("raw", UNREAD.values(), ids=UNREAD)
+@pytest.mark.parametrize("raw", [*UNREAD.values(), *TWO_WAYS.values()], ids=[*UNREAD, *TWO_WAYS])
 async def test_a_client_without_events_is_not_handed_a_call_whose_arguments_are_unread(
     *, raw: str, as_sent: bool, stream: bool, fastapi_app: FastAPI, client: AsyncClient,
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, backend: _Backend,  # noqa: F811 - the fixture
@@ -134,7 +159,7 @@ async def test_a_client_without_events_is_handed_a_call_with_no_arguments(
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("stream", [True, False], ids=["streamed", "whole"])
-@pytest.mark.parametrize("raw", UNREAD.values(), ids=UNREAD)
+@pytest.mark.parametrize("raw", [*UNREAD.values(), *TWO_WAYS.values()], ids=[*UNREAD, *TWO_WAYS])
 async def test_a_client_with_events_is_told_to_ask_about_a_call_whose_arguments_are_unread(
     *, raw: str, stream: bool, fastapi_app: FastAPI, client: AsyncClient,
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch, backend: _Backend,  # noqa: F811 - the fixture

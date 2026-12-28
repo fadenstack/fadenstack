@@ -66,6 +66,17 @@ Vertraut wird einer einzigen Datei: `~/fadenstack/tls/ca.crt`. Sie ist öffentli
 | **API-Clients** | `curl --cacert ca.crt https://ai.example.internal/v1/models`, oder `SSL_CERT_FILE=ca.crt` für Python-Programme. |
 | **Maschinen** | Nichts zu tun. |
 
+In der Konsole bietet **Zugriffskontrolle** › **Serverzertifikat** die Datei `ca.crt` zum Herunterladen an. Die Seite
+zeigt den SHA-256-Fingerabdruck jedes Zertifikats so, wie Geräte ihn anzeigen. Vergleichen Sie ihn mit dem Wert auf dem
+Server: Führen Sie in `~/fadenstack/tls/` den Befehl `openssl x509 -noout -fingerprint -sha256 -in ca.crt` aus.
+Außerdem gibt die Seite Schritte zum Installieren für Windows, macOS, Linux (Debian und Ubuntu, Fedora und Red Hat,
+Firefox), Android sowie iPhone und iPad.
+
+Die Datei ist öffentlich und enthält keinen Schlüssel. Ein Gerät, das ihr vertraut, akzeptiert jedes Zertifikat dieser
+Zertifizierungsstelle. Installieren Sie sie deshalb nur auf Geräten, die diesen Server nutzen. Die Seite bietet die
+Datei nur an, wenn HTTPS die auf dem Server erstellte Zertifizierungsstelle nutzt oder eine eigene private. Sonst sagt
+sie, dass es nichts zu installieren gibt.
+
 ??? info "Erneuerungen und die Gültigkeit der Zertifizierungsstelle"
     Spätere Zertifikate (eine Erneuerung, eine neue Adresse) signiert dieselbe Zertifizierungsstelle, daher muss
     nichts erneut als vertrauenswürdig eingerichtet werden. Die Zertifizierungsstelle selbst ist zehn Jahre gültig.

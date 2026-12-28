@@ -176,9 +176,10 @@ def put_back(project_dir: Path, files: Mapping[str, bytes | None]) -> None:
 def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None = None) -> list[str]:
     """Write every key's file from *env_file* into ``<project_dir>/secrets/``; the required keys .env lacks.
 
-    Those keep the file they have: it can be the last copy of a key whose line was lost, and an empty one would
-    stop the service that reads it. A sealing key's file that holds another value, kept nowhere, stops the
-    write before any file changes (:func:`check`; *kept*: what a restore keeps to put back).
+    A required key or one of the key record's (an add-on's too) that .env lacks keeps the file it has: it can
+    be the last copy of a key whose line was lost, and an empty one would stop the service that reads it. A
+    sealing key's file that holds another value, kept nowhere, stops the write before any file changes
+    (:func:`check`; *kept*: what a restore keeps to put back).
     """
     from faden_cli.core.registry import SECRET_FILE_KEYS  # noqa: PLC0415 -- an add-on's keys, added at start
 
@@ -186,6 +187,8 @@ def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None =
     if found := replaced(project_dir, values, kept=kept):
         raise KeyFileDiffers(project_dir / FOLDER, env_file, found)
     folder = private_dir(project_dir / FOLDER)
+    # The record's keys need not be required (an add-on's sealing key): their file can be the last copy too.
+    keep_without_line = REQUIRED | set(_guarded())
     changed = False
     for name in (*SECRET_FILES, *(key for key in SECRET_FILE_KEYS if key not in SECRET_FILES)):
         path = folder / name
@@ -193,7 +196,7 @@ def write(project_dir: Path, env_file: Path, *, kept: Mapping[str, str] | None =
             _clear_docker_folder(path)
         data = values.get(name, "").encode("utf-8")
         current = _held(path)
-        if name in REQUIRED and not data.strip() and current:
+        if name in keep_without_line and not data.strip() and current:
             continue
         if current != data:
             # In place (a mounted file keeps showing the file it was mounted from), and on disk before a

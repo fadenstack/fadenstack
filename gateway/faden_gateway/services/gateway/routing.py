@@ -1,16 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from faden_gateway.db.dao.gateway_dao import GatewayDAO, RoutedInstance
 from faden_gateway.db.models.gateway import LLMModelAlias
 from faden_gateway.db.storable import storable
 from faden_gateway.services.gateway.errors import GatewayError
-from faden_gateway.services.gateway.lease import LeaseManager, WaitingPeople
+from faden_gateway.services.gateway.lease import ClientWait, LeaseManager, WaitingPeople
 
 if TYPE_CHECKING:
     from faden_gateway.services.cache.protocol import CacheBackend
@@ -44,15 +45,20 @@ def _no_capacity() -> GatewayError:
     )
 
 
-@dataclass(slots=True, frozen=True)
+@dataclass(slots=True, frozen=True, weakref_slot=True)
 class RoutingDecision:
-    """Chosen route target with acquired lease."""
+    """Chosen route target with acquired lease.
+
+    It holds the lease: while anything refers to it, its slot is renewed (``lease.py``).
+    """
 
     candidate: RoutedInstance
     request_id: str
     #: The slot's member in the cache: made per request by the gateway, so that a client's own request id
     #: (``x-request-id``) cannot stand for several requests or for someone else's.
     lease_id: str
+    #: Since when the request has waited on its client to take what it streams (``lease.ClientWait``).
+    client_wait: ClientWait = field(default_factory=ClientWait, compare=False, repr=False)
 
 
 class RouterService:
@@ -131,27 +137,46 @@ class RouterService:
         The slot, the queues and the person's set know the request by a lease id made here, not by
         *request_id*, which a client may choose (``x-request-id``).
         """
+        return await self._wait_in_turn(candidates, request_id, uuid.uuid4().hex, person)
+
+    async def _wait_in_turn(
+        self,
+        candidates: list[RoutedInstance],
+        request_id: str,
+        lease_id: str,
+        person: str | None,
+        *,
+        again: RoutingDecision | None = None,
+    ) -> RoutingDecision:
+        """Take a slot for *lease_id* as ``pick_and_lease`` says; *again*: the decision whose slot it was.
+
+        A request taking its own slot back (*again*) is not refused when as many of the person's requests
+        wait as allowed: it waits behind them, as it already holds its place in the model's work.
+        """
         deadline = time.monotonic() + max(self.capacity_wait_sec, 0.0)
-        lease_id = uuid.uuid4().hex
         taken = asked_to_wait = False
         try:
-            decision = await self._take(candidates, request_id, lease_id, round_=None)
+            decision = await self._take(candidates, request_id, lease_id, round_=None, again=again)
             if decision is not None:
                 taken = True
                 return decision
             if self.capacity_wait_sec <= 0:
                 raise _no_capacity()
             round_: int | None = 0
+            person_key: str | None = None
             if person:
                 asked_to_wait = True
                 round_ = await self.waiting.join(person, lease_id)
-                if round_ is None:
+                if round_ is not None:
+                    person_key = WaitingPeople.key(person)
+                elif again is None:
                     raise _too_many_waiting()
-            person_key = WaitingPeople.key(person) if person else None
+                else:
+                    round_ = max(self.waiting.limit, 1)
             delay = 0.05
             while True:
                 decision = await self._take(
-                    candidates, request_id, lease_id, round_=round_, person_key=person_key,
+                    candidates, request_id, lease_id, round_=round_, person_key=person_key, again=again,
                 )
                 if decision is not None:
                     taken = True
@@ -162,10 +187,42 @@ class RouterService:
                 delay = min(delay * 2, _ASK_EVERY_SEC)
         finally:
             if not taken or asked_to_wait:
-                # Shielded: a second cancel while it runs does not leave a slot or a place behind.
-                await asyncio.shield(self._stop_waiting(
-                    candidates, lease_id, person if asked_to_wait else None, taken=taken,
-                ))
+                await self._after_wait(
+                    candidates, lease_id, person if asked_to_wait else None,
+                    taken=decision if taken else None,
+                )
+
+    async def _after_wait(
+        self, candidates: list[RoutedInstance], lease_id: str, person: str | None, *,
+        taken: RoutingDecision | None,
+    ) -> None:
+        """Leave the queues, the slots not *taken* and the person's set after a wait."""
+        try:
+            # Shielded: a second cancel while it runs does not leave a slot or a place behind.
+            await asyncio.shield(self._stop_waiting(candidates, lease_id, person, taken=taken is not None))
+        except BaseException:
+            if taken is not None:
+                # Stopped, or Redis failed, while leaving the person's set after taking a slot: the caller
+                # never gets the decision, so the slot goes back now, not at the lease's end.
+                with contextlib.suppress(Exception):
+                    await asyncio.shield(self.release(taken))
+            raise
+
+    async def lease_again(self, decision: RoutingDecision, *, person: str | None = None) -> bool:
+        """Take *decision*'s slot back on its instance after it was set aside, waiting in turn.
+
+        The same lease id and the same wait as a new request (``_wait_in_turn``), so taking it back never
+        goes before requests that wait for the model. False when none came free within ``capacity_wait_sec``.
+        """
+        try:
+            await self._wait_in_turn(
+                [decision.candidate], decision.request_id, decision.lease_id, person, again=decision,
+            )
+        except GatewayError as exc:
+            if exc.code == "no_capacity":
+                return False
+            raise
+        return True
 
     async def _stop_waiting(
         self, candidates: list[RoutedInstance], lease_id: str, person: str | None, *, taken: bool,
@@ -186,6 +243,7 @@ class RouterService:
         *,
         round_: int | None,
         person_key: str | None = None,
+        again: RoutingDecision | None = None,
     ) -> RoutingDecision | None:
         """A slot on the least-loaded candidate that has one for this request (``LeaseManager.take_turn``)."""
         active_counts = await self._active_counts(candidates)
@@ -205,7 +263,12 @@ class RouterService:
         )
         if taken is None:
             return None
-        return RoutingDecision(candidate=ordered[taken], request_id=request_id, lease_id=lease_id)
+        decision = again or RoutingDecision(
+            candidate=ordered[taken], request_id=request_id, lease_id=lease_id,
+        )
+        # Before any await: the slot is renewed from here until it is released (``LeaseManager.renew``).
+        self.lease_manager.hold(decision.candidate.instance_id, lease_id, decision)
+        return decision
 
     async def release(self, decision: RoutingDecision) -> None:
         """Release lease associated with routing decision."""

@@ -176,3 +176,9 @@ def register_security_middleware(app: FastAPI, settings) -> None:  # type: ignor
             allow_methods=["*"],
             allow_headers=["*"],
         )
+
+    # Apps in pages of the websites an administrator listed (the backend's api.app_origins) may call the agent
+    # routes; never with credentials (ASVS 5.0 V3.4.2). Outermost: on those routes its answer wins.
+    from faden_gateway.web.middleware.app_origins import AppOriginsCors, StoredOrigins  # noqa: PLC0415
+
+    app.add_middleware(AppOriginsCors, allowed=StoredOrigins())

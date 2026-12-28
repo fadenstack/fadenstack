@@ -99,6 +99,8 @@ export default [
     ]),
     // Security map
     route("/admin/security-map", "pages/admin/SecurityMapPage.tsx"),
+    // The server's certificate authority, to install on devices
+    route("/admin/server-certificate", "pages/admin/ServerCertificatePage.tsx"),
     // Observability dashboard (cost, usage, performance)
     route("/admin/observability", "pages/admin/observability/ObservabilityPage.tsx"),
     // Usage for teams, agents, models and providers (usage:read)
