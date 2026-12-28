@@ -425,7 +425,7 @@ zuerst), und jedes Modell auf dem Cluster lädt neu. Planen Sie ein Zeitfenster 
     Festplatten-Image.
 
 Jedes Upgrade hinterlässt eine Sicherung in `~/fadenstack/backups/<time>/` und nennt sie. Um auf das Release vor
-diesem (0.7.4) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` wieder her, das Sie jetzt haben.
+diesem (0.7.4.1) zurückzugehen, stellen Sie diese Sicherung mit dem `faden` wieder her, das Sie jetzt haben.
 Installieren Sie dann das `faden` jenes Releases und führen Sie damit `faden deploy` aus: drei Schritte insgesamt.
 Alles, was nach der Sicherung geschehen ist, geht verloren: Chats, Nutzung, seitdem erteilte Freigaben.
 
@@ -458,7 +458,7 @@ Upgrade nennt die Schritte zurück.
     Die Wiederherstellung startet das frühere Release, das die `.env` der Sicherung nennt (`VERSION`). Seine Images
     müssen auf dem Server liegen oder in der Registry, die die `.env` nennt. Außerdem vermerkt die Wiederherstellung
     dieses Release als das, mit dem die Installation läuft. Das `faden` des früheren Releases nimmt die Installation
-    dann als seine eigene an. Die Zusammenfassung am Ende nennt das Release (**.env: restored (release 0.7.4)**) und was noch zu
+    dann als seine eigene an. Die Zusammenfassung am Ende nennt das Release (**.env: restored (release 0.7.4.1)**) und was noch zu
     tun ist.
     Die Dienste des früheren Releases können ihre Schlüssel noch nicht prüfen, und die Wiederherstellung sagt das.
 
@@ -471,8 +471,8 @@ Upgrade nennt die Schritte zurück.
    dieses im Befehl:
 
     ```bash
-    pipx install --force fadenstack==0.7.4      # mit pipx installiert
-    uv tool install --force fadenstack==0.7.4   # mit uv installiert
+    pipx install --force fadenstack==0.7.4.1    # mit pipx installiert
+    uv tool install --force fadenstack==0.7.4.1 # mit uv installiert
     faden --version
     ```
 
