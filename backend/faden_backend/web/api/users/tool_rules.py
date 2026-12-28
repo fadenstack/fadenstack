@@ -5,6 +5,11 @@ an ``allow`` and the gateway's database refuses one too (``ck_tool_rule_user``).
 person's rules with the tenant's on every call (``governance.ToolRules.for_tenant``), so a rule holds for
 the next call. Who it is for comes from the sign-in, never from the request (ASVS 5.0 V8.2.1); each change
 is audited (ASVS 5.0 V16.2.1).
+
+A person's rule is stored with ``tenant_id`` ``user:<their id>`` (gateway ``ck_tool_rule_user_tenant``), a
+value no tenant has: 0.7.4.1 reads rules by tenant alone, so run against this database it never takes one
+person's rule for an admin's rule of the whole tenant. The gateway reads a person's rules by ``scope`` and
+``user_id``.
 """
 
 from __future__ import annotations
@@ -21,7 +26,6 @@ from starlette import status
 
 from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.dependencies import get_db_session
-from faden_backend.db.models.api_tokens import ACCOUNT_TENANT
 from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services.tool_patterns import check_pattern
@@ -119,7 +123,7 @@ async def create_my_tool_rule(
                 ":tool_pattern, :tool_pattern, :action, '', 'user_tool_rule', 100, true, 'user', :user_id, "
                 f":agent_id, :user_id, :user_id, NOW(), NOW()) RETURNING {_COLUMNS}",
             ),
-            {"id": uuid.uuid4(), "tenant_id": ACCOUNT_TENANT, "user_id": str(me.id), **body.model_dump()},
+            {"id": uuid.uuid4(), "tenant_id": f"user:{me.id}", "user_id": str(me.id), **body.model_dump()},
         )).one()
         await db.commit()
         made = _row(row)

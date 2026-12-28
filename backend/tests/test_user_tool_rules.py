@@ -52,8 +52,8 @@ async def test_a_person_adds_a_rule_of_their_own(
 ) -> None:
     r = await client.post(URL, json={"tool_pattern": "own-planner__*", "action": action})
     assert r.status_code == status.HTTP_201_CREATED, r.text
-    row = (await gateway_db.execute(text("SELECT scope, user_id, action FROM llm_gateway_tool_rule"))).one()
-    assert tuple(row) == ("user", str(person.id), action), "whose it is comes from the sign-in"
+    row = (await gateway_db.execute(text("SELECT scope, user_id, action, tenant_id FROM llm_gateway_tool_rule"))).one()
+    assert tuple(row) == ("user", str(person.id), action, f"user:{person.id}"), "whose it is comes from the sign-in"
     assert [x["tool_pattern"] for x in (await client.get(URL)).json()["data"]] == ["own-planner__*"]
 
 

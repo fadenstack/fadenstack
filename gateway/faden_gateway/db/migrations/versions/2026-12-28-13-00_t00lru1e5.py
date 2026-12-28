@@ -3,6 +3,9 @@
 - ``llm_gateway_tool_rule`` gets ``scope`` (``tenant``: an admin's rule, every row so far; ``user``: a
   person's own rule, which may only ask first or deny), ``user_id`` for a user's rule, ``agent_id`` for a
   rule that holds for one agent only, ``disabled_reason``, and who made and last changed a rule.
+- A person's rule keeps ``tenant_id`` ``user:<user_id>`` (``ck_tool_rule_user_tenant``), a value no tenant has:
+  0.7.4.1 reads rules by tenant alone and knows no ``scope``, so run against this database it never takes a
+  person's rule for an admin's rule of the whole tenant.
 - ``allow`` now lifts the mode's question for read and write tools. Before 0.7.5 an ``allow`` row changed
   nothing, so every such row is switched off here (``disabled_reason`` ``legacy_allow``): no decision loosens
   on upgrade. An admin switches one on again in the console.
@@ -43,6 +46,9 @@ def upgrade() -> None:
         "(scope = 'user') = (user_id IS NOT NULL) "
         "AND (scope <> 'user' OR action IN ('deny', 'approval_required'))",
     )
+    op.create_check_constraint(
+        "ck_tool_rule_user_tenant", "llm_gateway_tool_rule", "scope <> 'user' OR tenant_id = 'user:' || user_id",
+    )
     op.create_index("ix_tool_rule_user", "llm_gateway_tool_rule", ["scope", "user_id"])
     op.execute(SWITCH_OFF_LEGACY_ALLOW)
 
@@ -51,6 +57,7 @@ def downgrade() -> None:
     """Drop users' rules, the checks and the columns; the old ``allow`` rows stay off."""
     op.execute("DELETE FROM llm_gateway_tool_rule WHERE scope = 'user'")
     op.drop_index("ix_tool_rule_user", table_name="llm_gateway_tool_rule")
+    op.drop_constraint("ck_tool_rule_user_tenant", "llm_gateway_tool_rule", type_="check")
     op.drop_constraint("ck_tool_rule_user", "llm_gateway_tool_rule", type_="check")
     op.drop_constraint("ck_tool_rule_scope", "llm_gateway_tool_rule", type_="check")
     for column in ("updated_by", "created_by", "disabled_reason", "agent_id", "user_id", "scope"):

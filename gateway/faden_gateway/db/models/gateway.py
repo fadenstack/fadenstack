@@ -1326,7 +1326,9 @@ class ToolRule(Base):
     ``message`` is what the user is told; ``name`` is for admins and
     auditors. Of the rules that match, a deny wins, then ``approval_required``,
     then ``allow``, whatever the ``priority``; it orders rules of one action.
-    A person's own rule (``scope`` ``user``) only asks first or denies: it tightens, never loosens.
+    A person's own rule (``scope`` ``user``) only asks first or denies: it tightens, never loosens. Its
+    ``tenant_id`` is ``user:`` and the person's id, a value no tenant has: a release that reads rules by
+    tenant alone, and does not know ``scope`` (0.7.4.1), never takes it for an admin's rule.
     """
 
     __tablename__ = "llm_gateway_tool_rule"
@@ -1337,6 +1339,7 @@ class ToolRule(Base):
             "AND (scope <> 'user' OR action IN ('deny', 'approval_required'))",
             name="ck_tool_rule_user",
         ),
+        CheckConstraint("scope <> 'user' OR tenant_id = 'user:' || user_id", name="ck_tool_rule_user_tenant"),
         Index("ix_tool_rule_user", "scope", "user_id"),
     )
 

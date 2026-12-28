@@ -53,6 +53,7 @@ from typing import Any, Literal, Protocol
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_gateway.db.models.gateway import GovernanceKey, PolicyDecisionRecord, ToolRule
@@ -266,12 +267,20 @@ class ToolRuleCheck:
         )
 
 
+#: What a failed read of the rules raises: the database's errors and the network's. Anything else is a fault
+#: in the code, which ends the request refused instead of asking.
+UNREADABLE_ERRORS: tuple[type[BaseException], ...] = (SQLAlchemyError, OSError)
+
+
 class UnreadableRulesCheck:
     """The tool rules could not be read: every tool call asks, for that call alone (ASVS 5.0 V16.5.3).
 
-    Nothing runs unasked while a deny or an "Ask first" may be missed. A call the mode hides stays refused:
-    the most restrictive verdict wins. Its question is a floor item (any check but the mode's): no grant,
-    Bypass included, and no approval for the chat answers it.
+    Owner decision, 28 Dec 2026: while the rules cannot be read, a call asks; it is not refused. Nothing runs
+    unasked while a deny or an "Ask first" may be missed, but the person may approve a call that an unseen
+    deny would have refused. A call the mode hides stays refused: the most restrictive verdict wins. Its
+    question is a floor item (any check but the mode's): no grant, Bypass included, and no approval for the
+    chat answers it. Its reason and its decision record say that the rules were unreadable
+    (``category`` ``unavailable``, ``decidedBy.kind`` ``unavailable``).
     """
 
     name = "tool_rules"
@@ -283,6 +292,7 @@ class UnreadableRulesCheck:
         return GovernanceDecision(
             outcome="approval_required", policy_id=f"{self.name}:{UNAVAILABLE}", category=UNAVAILABLE,
             message="Your administrator's tool rules could not be read right now, so this tool asks first.",
+            policy_name="Tool rules unreadable",
             decided_by={"kind": "unavailable"},
         )
 
@@ -335,7 +345,8 @@ class ToolRules:
             for r in rows
             if r.scope == "tenant" or r.action in ("deny", "approval_required")
         )
-        self._cache[key] = (time.monotonic() + self.ttl_sec, rules)
+        if self.ttl_sec > 0:  # nothing kept that is never read again (ASVS 5.0 V15.2.2)
+            self._cache[key] = (time.monotonic() + self.ttl_sec, rules)
         return rules
 
 

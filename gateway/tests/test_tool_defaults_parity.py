@@ -214,3 +214,57 @@ def test_a_later_defaults_version_stands_in_until_seeded(monkeypatch: pytest.Mon
     classifier = tc.Classifier(rules=rows)
     assert classifier.classify("update_plan").tool_class is C.READ
     assert classifier.classify("find_tool").tool_class is C.UNKNOWN, "deleted from version 1"
+
+
+# -- 0.7.4.1 as it was: a copy, so a later change to the table cannot move both sides of the test ----------------
+
+#: v0.7.4.1 ``tool_classes._TABLE``, Bypass as Auto (what Bypass runs beyond Auto is a grant's to cover).
+_TABLE_0741 = {
+    M.OFF: dict.fromkeys(C, D.HIDDEN),
+    M.READ_ONLY: {C.READ: D.RUN, C.WRITE: D.HIDDEN, C.DESTRUCTIVE: D.HIDDEN, C.UNKNOWN: D.HIDDEN},
+    M.ASK: {C.READ: D.RUN, C.WRITE: D.ASK, C.DESTRUCTIVE: D.ASK, C.UNKNOWN: D.ASK},
+    M.AUTO: {C.READ: D.RUN, C.WRITE: D.RUN, C.DESTRUCTIVE: D.ASK, C.UNKNOWN: D.ASK},
+    M.BYPASS: {C.READ: D.RUN, C.WRITE: D.RUN, C.DESTRUCTIVE: D.ASK, C.UNKNOWN: D.ASK},
+}
+#: v0.7.4.1 ``tool_classes.SDK_TOOLS``.
+_SDK_TOOLS_0741 = {
+    "find_tool": (C.READ, False), "load_skill": (C.READ, False), "read_skill_resource": (C.READ, False),
+    "web_search": (C.READ, True), "read_result": (C.READ, False),
+}
+
+
+def _decide_0741(mode: tc.ToolMode, tool_class: tc.ToolClass, approval: str | None, open_world: bool) -> tc.Decision:
+    """v0.7.4.1 ``decide``, written out: the table, the author's ``approval``, then the open-world question."""
+    decision = _TABLE_0741[mode][tool_class]
+    if decision is D.HIDDEN:
+        return decision
+    if approval in ("always", "ask"):
+        return D.ASK
+    if approval == "never" and tool_class in (C.READ, C.WRITE):
+        return D.RUN
+    if decision is D.RUN and open_world and mode in (M.READ_ONLY, M.ASK):
+        return D.ASK
+    return decision
+
+
+@pytest.mark.parametrize(
+    ("mode", "tool_class", "approval", "open_world"),
+    list(itertools.product(list(M), list(C), (None, "never", "ask", "always"), (False, True))),
+)
+def test_without_an_allow_every_call_decides_as_in_0741(
+    mode: tc.ToolMode, tool_class: tc.ToolClass, approval: str | None, open_world: bool,
+) -> None:
+    """F8 against a copy of 0.7.4.1's table: without an admin's allow, ``permit`` is 0.7.4.1's ``decide``."""
+    rules = (tc.ClassRule("the_tool", tool_class.value, open_world=open_world),) if tool_class is not C.UNKNOWN else ()
+    classifier = tc.Classifier(
+        rules=rules, approvals={"the_tool": approval} if approval else None,
+        annotations={"the_tool": {"openWorldHint": open_world}},
+    )
+    found = tc.permit(mode, classifier, "the_tool")
+    assert found.lifted_by is None
+    assert found.decision is _decide_0741(mode, tool_class, approval, open_world)
+
+
+def test_core_defaults_are_0741s_sdk_tools() -> None:
+    """F8: version 1 of core's defaults is a copy of 0.7.4.1's constant, name for name."""
+    assert dict(tc.DEFAULTS[1]) == _SDK_TOOLS_0741

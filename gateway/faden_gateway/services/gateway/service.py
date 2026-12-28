@@ -2919,12 +2919,15 @@ class GatewayService:
     async def _read_rules(self, read: Callable[[], Awaitable[Any]]) -> Any:
         """*read*'s rules, or ``None`` when they cannot be read: then every call that would run asks (F7).
 
-        ASVS 5.0 V16.5.3: fail closed, never open. No savepoint: where the database itself failed, the
-        request's next statement fails too and the request ends refused, which is closed as well.
+        Asks, not refuses: owner decision, 28 Dec 2026 (``gov.UnreadableRulesCheck``). Only a database or
+        network error counts as unreadable (``gov.UNREADABLE_ERRORS``); any other error is a fault in the code
+        and ends the request refused. ASVS 5.0 V16.5.3: fail closed, never open. No savepoint: where the
+        database itself failed, the request's next statement fails too and the request ends refused, which is
+        closed as well.
         """
         try:
             return await read()
-        except Exception:
+        except gov.UNREADABLE_ERRORS:
             logger.exception("Tool rules unreadable; every tool call that would run asks")
             return None
 
@@ -3044,6 +3047,10 @@ class GatewayService:
         Uses the chat pipeline's mode/classification and governance checks. A
         user command must be explicitly in a published host contract; an empty
         contract is not authority for an arbitrary out-of-band command.
+
+        Returns the result and the verdict to record: the checks' verdict, or, for a call that runs only
+        because an admin's ``allow`` rule lifted the mode's question, that rule's record
+        (``gov.lifted_verdict``), as the chat paths keep it (F12). Its message names the rule.
         """
         if not agent.agent.published or name not in agent.agent.host_tools:
             return {
@@ -3074,6 +3081,11 @@ class GatewayService:
         asks = not blocked and (
             decision is tool_classes.Decision.ASK or verdict is not None
         )
+        lifted = found.lifted_by if verdict is None and not blocked and not asks else None
+        if lifted is not None:
+            allowed = f'Runs without asking: administrator rule "{lifted.pattern}" (allow).'
+        else:
+            allowed = "Allowed by current tool policy."
         return {
             "decision": "deny" if blocked else "ask" if asks else "run",
             "tool_class": classified.tool_class.value,
@@ -3085,10 +3097,10 @@ class GatewayService:
                 else (
                     tool_classes.reason(req.tool_mode.mode, decision, classified.approval, open_world=classified.open_world is True)
                     if blocked or asks
-                    else "Allowed by current tool policy."
+                    else allowed
                 )
             ),
-        }, verdict
+        }, verdict if verdict is not None else gov.lifted_verdict(lifted) if lifted is not None else None
 
     async def _check_input(
         self,

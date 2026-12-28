@@ -21,6 +21,7 @@ from faden_gateway.db.dao.session_dao import SessionDAO
 from faden_gateway.db.models.gateway import TURN_INTERRUPTED_ERROR, TURNS_RETRYABLE, ChatMessage, TurnStatus
 from faden_gateway.services.gateway import (
     faden_events,
+    governance,
     image_generation,
     picture_marking,
     text_marking,
@@ -295,6 +296,7 @@ async def get_tool_catalog(
         execution_mode=execution_mode,
         tool_mode=await _effective_tool_mode(request, auth, None, None),
         class_rules=await tool_classes.class_rules.for_tenant(dao.session, auth.tenant_id),
+        tool_rules=await governance.tool_rules.for_tenant(dao.session, auth.tenant_id, auth.user_id),
     )
     return JSONResponse(
         status_code=200,
@@ -361,6 +363,7 @@ async def get_available_tools(
         include_unavailable=include_unavailable,
         tool_mode=await _effective_tool_mode(request, auth, session_id, policy.tool_mode if policy else None),
         class_rules=await tool_classes.class_rules.for_tenant(dao.session, auth.tenant_id),
+        tool_rules=await governance.tool_rules.for_tenant(dao.session, auth.tenant_id, auth.user_id),
     )
     return JSONResponse(
         status_code=200,

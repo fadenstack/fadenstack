@@ -10,7 +10,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from faden_gateway.db.models.gateway import AgentClientEvent, ProviderType
+from faden_gateway.db.models.gateway import AgentClientEvent, PolicyDecisionRecord, ProviderType, ToolRule
 from faden_gateway.services.gateway import governance as gov
 from faden_gateway.services.gateway import tool_classes as tc
 from tests.test_agent_routes import _Backend, _headers, _profile
@@ -142,6 +142,38 @@ async def test_current_central_deny_rule_is_used(
     )
     assert result.status_code == 200, result.text
     assert result.json()["decision"] == "deny"
+
+
+@pytest.mark.anyio
+async def test_a_command_an_allow_lets_run_names_the_rule_and_is_recorded(
+    client: AsyncClient, db_session: AsyncSession, backend: _Backend,
+) -> None:
+    """F12 on the host check: a write command runs unasked in Ask only through an admin's allow, and says so.
+
+    The message names the rule, and a decision record names it too (outcome ``allowed``), as in the chat paths.
+    """
+    await configure(db_session, backend)
+    backend.put(_profile(host_tool_contract=({"name": "nc_actions_undo", "risk": "write", "schema_sha256": SCHEMA},)))
+    asked = await client.post(
+        "/v1/agents/eplan-assistant/tools/check", headers=_headers(), json=command(tool_mode="ask"),
+    )
+    assert asked.status_code == 200, asked.text
+    assert asked.json()["decision"] == "ask"
+    await _rule(db_session, "nc_actions_*", "allow", "History may run.")
+    gov.tool_rules.invalidate()
+    result = await client.post(
+        "/v1/agents/eplan-assistant/tools/check", headers=_headers(), json=command(tool_mode="ask"),
+    )
+    assert result.status_code == 200, result.text
+    body = result.json()
+    assert body["decision"] == "run"
+    assert body["message"] == 'Runs without asking: administrator rule "nc_actions_*" (allow).'
+    rule_id = (await db_session.execute(select(ToolRule.id))).scalar_one()
+    [record] = (await db_session.execute(
+        select(PolicyDecisionRecord).where(PolicyDecisionRecord.outcome == "allowed"),
+    )).scalars().all()
+    assert (record.outcome, record.tool_id, record.policy_id) == ("allowed", "nc_actions_undo", str(rule_id))
+    assert body["decision_id"] == str(record.id)
 
 
 @pytest.mark.anyio

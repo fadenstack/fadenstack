@@ -12,22 +12,23 @@ from __future__ import annotations
 import importlib.util
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from faden_gateway.db.models.gateway import ProviderType, ToolRule
+from faden_gateway.db.models.gateway import ProviderType, ToolClassification, ToolRule
 from faden_gateway.services.gateway import governance as gov
 from faden_gateway.services.gateway import tool_classes as tc
-from faden_gateway.services.gateway.service import ToolModeCheck
+from faden_gateway.services.gateway.service import GatewayService, ToolModeCheck
 from tests.test_gateway_knowledge_tools import _call, _Model
-from tests.test_gateway_pipeline_combined import ALIAS, _Observability, _seed
+from tests.test_gateway_pipeline_combined import ALIAS, _Observability, _seed, _token
 from tests.test_governance import EVENTS, _decisions, _faden, _headers, _rule
+from tests.test_session_tool_switches import _MCP, SEARCH, _ready
 
 M, C, D = tc.ToolMode, tc.ToolClass, tc.Decision
 
@@ -168,6 +169,37 @@ def test_a_rule_for_one_agent_holds_in_that_agents_requests_only() -> None:
     assert tc.permit(M.ASK, tc.Classifier(rules=write, allows=(allow,), agent_id="desktop"), TOOL).decision is D.ASK
 
 
+def test_an_allow_never_lifts_a_class_the_mcp_server_claims() -> None:
+    """F1, F5: with an ``annotations`` rule the class is the MCP server's word; an allow does not trust it.
+
+    The same tool classified ``write`` by the admin is lifted; one whose server says "not destructive", or "read
+    only" for an open-world tool, keeps the question the mode asks.
+    """
+    allow = (tc.AllowRule("a1", "mcp_x__*"),)
+    said = {
+        "mcp_x__wipe": {"destructiveHint": False},
+        "mcp_x__fetch": {"readOnlyHint": True, "openWorldHint": True},
+    }
+    trusted = tc.Classifier(rules=(tc.ClassRule("mcp_x__*", "annotations"),), annotations=said, allows=allow)
+    wipe = tc.permit(M.ASK, trusted, "mcp_x__wipe")
+    assert (wipe.tool.tool_class, wipe.tool.source, wipe.decision, wipe.lifted_by) == (
+        C.WRITE, "annotations", D.ASK, None,
+    )
+    fetch = tc.permit(M.ASK, trusted, "mcp_x__fetch")
+    assert (fetch.tool.tool_class, fetch.decision, fetch.lifted_by) == (C.READ, D.ASK, None)
+    admin = tc.Classifier(rules=(tc.ClassRule("mcp_x__*", "write"),), annotations=said, allows=allow)
+    assert tc.permit(M.ASK, admin, "mcp_x__wipe").decision is D.RUN
+
+
+@pytest.mark.anyio
+async def test_rules_read_on_every_call_are_not_kept(db_session: AsyncSession) -> None:
+    """No cache entry per person that is never read again (TTL 0)."""
+    rules = gov.ToolRules()
+    await rules.for_tenant(db_session, "tenant-a", "user-1")
+    await rules.for_tenant(db_session, "tenant-a", "user-2")
+    assert rules._cache == {}  # noqa: SLF001
+
+
 @pytest.mark.parametrize(("pattern", "tool", "matches"), [
     ("own-planner__add_task", "own-planner__add_task", True),
     ("own-planner__*", "own-planner__add_task", True),
@@ -250,13 +282,13 @@ async def test_an_allow_does_not_lift_web_search_in_ask_mode_for_a_deny_of_the_p
     """The person's own deny wins over the admin's allow (F3, F6); another person's rule changes nothing."""
     await _setup(fastapi_app, db_session)
     await _rule(db_session, "web_search", "allow", "Web search may run.")
-    db_session.add(ToolRule(tenant_id="default", name="not mine", tool_pattern="web_*", action="deny", message="",
+    db_session.add(ToolRule(tenant_id="user:user-2", name="not mine", tool_pattern="web_*", action="deny", message="",
                             scope="user", user_id="user-2"))
     await db_session.flush()
     _Model(monkeypatch, _call("web_search", {"query": "x"}))
     assert _marks(await _ask_once(client, WEB_SEARCH)) == [], "another person's rule"
 
-    db_session.add(ToolRule(tenant_id="default", name="mine", tool_pattern="web_*", action="deny", message="",
+    db_session.add(ToolRule(tenant_id="user:user-1", name="mine", tool_pattern="web_*", action="deny", message="",
                             scope="user", user_id="user-1"))
     await db_session.flush()
     _Model(monkeypatch, _call("web_search", {"query": "x"}))
@@ -265,6 +297,34 @@ async def test_an_allow_does_not_lift_web_search_in_ask_mode_for_a_deny_of_the_p
     denied = next(e["value"] for e in _faden(raw) if e.get("name") == "faden.tool_denied")
     assert denied["message"] == 'You switched this tool off (your rule "web_*").'
     assert (denied["decidedBy"]["level"], denied["decidedBy"]["action"]) == ("user", "deny")
+
+
+@pytest.mark.anyio
+async def test_the_tool_list_shows_what_an_allow_lets_run(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The chat's tool list says what a call would meet: an allow shows as running, its rule named.
+
+    A person's own "Ask first" that also matches still asks, as in the chat (F3, F6).
+    """
+    await _ready(fastapi_app, db_session)
+    _MCP(monkeypatch, SEARCH)
+    db_session.add(ToolClassification(tenant_id="tenant-a", tool_pattern=SEARCH, tool_class="write", priority=10,
+                                      origin="admin"))
+    await db_session.flush()
+    headers = {"Authorization": f"Bearer {_token()}"}
+
+    async def listed() -> tuple[str, str | None]:
+        [entry] = (await client.get("/v1/tools/catalog", headers=headers)).json()["tools"]
+        return entry["mode_decision"], entry["mode_reason"]
+
+    assert (await listed())[0] == "ask"
+    await _rule(db_session, "mcp.github.*", "allow", "GitHub may run.")
+    assert await listed() == ("run", 'Runs without asking: administrator rule "mcp.github.*" (allow).')
+    db_session.add(ToolRule(tenant_id="user:user-1", name="mine", tool_pattern=SEARCH, action="approval_required",
+                            message="", scope="user", user_id="user-1"))
+    await db_session.flush()
+    assert (await listed())[0] == "ask"
 
 
 @pytest.mark.anyio
@@ -277,7 +337,7 @@ async def test_unreadable_rules_make_a_call_that_would_run_ask(
     assert _marks(await _ask_once(client, READ_RESULT)) == []
 
     async def broken(*_args: object, **_kwargs: object) -> tuple[gov.Rule, ...]:
-        raise RuntimeError("database gone")
+        raise OperationalError("SELECT", {}, ConnectionError("database gone"))
 
     monkeypatch.setattr(gov.tool_rules, "for_tenant", broken)
     _Model(monkeypatch, _call("read_result", {"id": "r1"}))
@@ -287,12 +347,63 @@ async def test_unreadable_rules_make_a_call_that_would_run_ask(
 
 
 @pytest.mark.anyio
+async def test_unreadable_rules_ask_and_say_so_in_reason_and_record() -> None:
+    """Owner decision, 28 Dec 2026: while the rules cannot be read, a call asks, and what decided says why."""
+    ctx = gov.GovernanceContext(stage=gov.GovernanceStage.TOOL, tenant_id="t", user_id="u", agent_id=None,
+                                session_id=None, request_id="r", tool_id=TOOL)
+    verdict = await gov.decide([gov.UnreadableRulesCheck()], ctx)
+    assert verdict is not None and verdict.decision.outcome == "approval_required"
+    assert verdict.decision.message == (
+        "Your administrator's tool rules could not be read right now, so this tool asks first."
+    )
+    assert (verdict.decision.category, verdict.decision.policy_id) == ("unavailable", "tool_rules:unavailable")
+    assert verdict.decision.policy_name == "Tool rules unreadable"
+    assert verdict.decision.decided_by == {"kind": "unavailable"}
+
+
+@pytest.mark.anyio
+async def test_only_a_database_or_network_error_counts_as_unreadable() -> None:
+    """A fault in the code is not taken for unreadable rules: it ends the request refused, not asking."""
+
+    async def database() -> None:
+        raise OperationalError("SELECT", {}, ConnectionError("database gone"))
+
+    async def network() -> None:
+        raise ConnectionRefusedError
+
+    async def fault() -> None:
+        raise RuntimeError("a bug")
+
+    assert await GatewayService._read_rules(cast("GatewayService", None), database) is None  # noqa: SLF001
+    assert await GatewayService._read_rules(cast("GatewayService", None), network) is None  # noqa: SLF001
+    with pytest.raises(RuntimeError):
+        await GatewayService._read_rules(cast("GatewayService", None), fault)  # noqa: SLF001
+
+
+@pytest.mark.anyio
 async def test_the_database_refuses_a_persons_allow(db_session: AsyncSession) -> None:
     """F6 in the database too (``ck_tool_rule_user``)."""
     with pytest.raises(IntegrityError):
         async with db_session.begin_nested():
-            db_session.add(ToolRule(tenant_id="default", name="mine", tool_pattern="*", action="allow", message="",
+            db_session.add(ToolRule(tenant_id="user:user-1", name="mine", tool_pattern="*", action="allow", message="",
                                     scope="user", user_id="user-1"))
+
+
+@pytest.mark.anyio
+async def test_a_persons_rule_never_carries_a_tenant(db_session: AsyncSession) -> None:
+    """F2 on going back: 0.7.4.1 reads rules by tenant alone, so a person's rule keeps ``user:<id>`` instead."""
+    with pytest.raises(IntegrityError):
+        async with db_session.begin_nested():
+            db_session.add(ToolRule(tenant_id="tenant-a", name="mine", tool_pattern="*", action="deny", message="",
+                                    scope="user", user_id="user-1"))
+    db_session.add(ToolRule(tenant_id="user:user-1", name="mine", tool_pattern="*", action="deny", message="",
+                            scope="user", user_id="user-1"))
+    await db_session.flush()
+    as_0741_reads = (await db_session.execute(
+        select(ToolRule).where(ToolRule.tenant_id == "tenant-a", ToolRule.enabled.is_(True)),
+    )).scalars().all()
+    assert as_0741_reads == []
+    assert [r.scope for r in await gov.tool_rules.for_tenant(db_session, "tenant-a", "user-1")] == ["user"]
 
 
 @pytest.mark.anyio

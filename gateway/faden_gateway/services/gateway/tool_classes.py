@@ -483,6 +483,10 @@ class Permit:
 
 #: The classes an admin's ``allow`` lifts the question for: never a destructive or an unknown tool.
 _LIFTED_CLASSES = frozenset({ToolClass.READ, ToolClass.WRITE})
+#: Where a lifted tool's class may come from: an admin, the gateway, the agent's author or core's default.
+#: Never ``annotations``: that class is the MCP server's own claim about its tool (F1), which an allow does
+#: not trust.
+_LIFTED_SOURCES = frozenset({"rule", "gateway", "agent", "declared", "sdk"})
 
 
 def permit(mode: ToolMode, classifier: Classifier, name: str) -> Permit:
@@ -493,6 +497,8 @@ def permit(mode: ToolMode, classifier: Classifier, name: str) -> Permit:
 
     - the mode asks; a tool the mode hides stays hidden (Off hides every tool);
     - the tool is ``read`` or ``write``: a destructive or unknown tool still asks outside a Bypass grant;
+    - its class is the server's, not an MCP server's claim (an ``annotations`` rule): a server that says its
+      tool is harmless gets no more than before;
     - its author set no ``approval`` of ``always`` or ``ask``: the author's question stands.
 
     Below Auto this includes the question an open-world tool gets (:func:`asks_as_open_world`): owner
@@ -505,6 +511,7 @@ def permit(mode: ToolMode, classifier: Classifier, name: str) -> Permit:
     if (
         decision is Decision.ASK
         and tool.tool_class in _LIFTED_CLASSES
+        and tool.source in _LIFTED_SOURCES
         and tool.approval not in ("always", "ask")
         and (rule := classifier.allowed_by(name)) is not None
     ):
