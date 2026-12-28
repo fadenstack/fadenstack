@@ -3,8 +3,8 @@ Licence texts of third-party libraries in the Fadenstack GPU runtime images whos
 Each section names the library, its version, where it is in the images, and its source archive with the SHA-256.
 The texts are copied word for word from those archives, or from the upstream text files that a section names. For the source code, see THIRD-PARTY-NOTICES.md.
 
-Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/ray-runtime-x86_64:ray2.58-vllm0.31.0, ray-runtime-x86_64:2.58.0, ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0.
-Part K covers runtime images built with rebuild_runtime_image.py --revision 2 or later, from 0.7.4.1 on.
+Images covered: Fadenstack 0.7.3, ghcr.io/fadenstack/ray-runtime-x86_64:ray2.58-vllm0.31.0, ray-runtime-x86_64:2.58.0, ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0; from 0.7.5 on also ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2.
+Part K covers runtime images built with rebuild_runtime_image.py --revision 2 or later, from 0.7.5 on. Such an image has the same versions of the libraries in this file as the image of the same tag without the suffix. Part K names the exceptions.
 
 TABLE OF CONTENTS
 
@@ -205,6 +205,35 @@ TABLE OF CONTENTS
 195. esaxx (in sentencepiece) | copy in third_party/esaxx of sentencepiece 0.2.2 | Part J | MIT (LICENSE)
 196. crc32c (google/crc32c) | 1.1.2 (commit 02e65f4fd3065d27b2e29324800ca6d04df16126) | Part J | BSD 3-Clause (LICENSE)
 197. Brotli (in Pillow, built from source for these images) | 1.2.1 | Part K | MIT licence (LICENSE)
+198. opentelemetry-cpp (in pyarrow 26.0.1), with its copy of abseil (namespace absl::otel_v1) | 1.29.0 | Part K | Apache License 2.0 (LICENSE)
+199. cJSON (in aws-sdk-cpp, in pyarrow 26.0.1) | cJSON copy shipped with aws-sdk-cpp 1.11.900 (symbols cJSON_AS4CPP_*) | Part K | MIT licence (header of cJSON.h); aws-sdk-cpp itself: Apache License 2.0 (LICENSE.txt)
+200. utf8proc (in pyarrow 26.0.1) | 2.12.0 | Part K | MIT licence and Unicode data licence (LICENSE.md)
+201. AWS Common Runtime for C++ (aws-crt-cpp, in pyarrow 26.0.1) | 0.44.1 | Part K | Apache License 2.0 (LICENSE, NOTICE)
+202. AWS Common Runtime: aws-c-auth (in pyarrow 26.0.1) | 1.0.1 | Part K | Apache License 2.0 (LICENSE, NOTICE)
+203. AWS Common Runtime: aws-c-cal (in pyarrow 26.0.1) | 1.0.0 | Part K | Apache License 2.0 (LICENSE, NOTICE)
+204. AWS Common Runtime: aws-c-common (in pyarrow 26.0.1) | 1.0.3 | Part K | Apache License 2.0 (LICENSE, NOTICE); its copies of cJSON 1.7.19 and libcbor 0.13.0 (MIT) and of ittnotify.h (BSD-3-Clause): THIRD-PARTY-LICENSES.txt
+205. AWS Common Runtime: aws-c-compression (in pyarrow 26.0.1) | 1.0.0 | Part K | Apache License 2.0 (LICENSE, NOTICE)
+206. AWS Common Runtime: aws-c-event-stream (in pyarrow 26.0.1) | 1.0.0 | Part K | Apache License 2.0 (LICENSE, NOTICE)
+207. AWS Common Runtime: aws-c-http (in pyarrow 26.0.1) | 1.1.1 | Part K | Apache License 2.0 (LICENSE, NOTICE)
+208. AWS Common Runtime: aws-c-io (in pyarrow 26.0.1) | 1.1.0 | Part K | Apache License 2.0 (LICENSE, NOTICE)
+209. AWS Common Runtime: aws-c-mqtt (in pyarrow 26.0.1) | 1.1.2 | Part K | Apache License 2.0 (LICENSE, NOTICE)
+210. AWS Common Runtime: aws-c-s3 (in pyarrow 26.0.1) | 1.3.1 | Part K | Apache License 2.0 (LICENSE, NOTICE)
+211. AWS Common Runtime: aws-c-sdkutils (in pyarrow 26.0.1) | 1.0.0 | Part K | Apache License 2.0 (LICENSE, NOTICE)
+212. AWS Common Runtime: aws-checksums (in pyarrow 26.0.1) | 1.0.1 | Part K | Apache License 2.0 (LICENSE); xxhash code inside: BSD-2-Clause (xxHash 0.8.3, section 159)
+213. s2n-tls (s2n, in pyarrow 26.0.1) | 1.7.6 | Part K | Apache License 2.0 (LICENSE, NOTICE)
+214. curl (libcurl, in pyarrow 26.0.1) | 8.23.0 | Part K | curl licence (COPYING); ISC licence (headers of lib/curlx/inet_ntop.c and lib/curlx/inet_pton.c)
+215. libxml2 (in pyarrow 26.0.1) | 2.15.4 | Part K | MIT (Copyright)
+216. google-cloud-cpp (Google Cloud C++ client library, in pyarrow 26.0.1) | 2.37.0 | Part K | Apache License 2.0 (LICENSE)
+217. Azure SDK for C++: azure-core (in pyarrow 26.0.1) | 1.16.4 | Part K | MIT (LICENSE.txt)
+218. Azure SDK for C++: azure-identity (in pyarrow 26.0.1) | 1.13.3 | Part K | MIT (LICENSE.txt)
+219. Azure SDK for C++: azure-storage-common (in pyarrow 26.0.1) | 12.15.0 | Part K | MIT (LICENSE.txt)
+220. Azure SDK for C++: azure-storage-blobs (in pyarrow 26.0.1) | 12.19.1 | Part K | MIT (LICENSE.txt)
+221. Azure SDK for C++: azure-storage-files-datalake (in pyarrow 26.0.1) | 12.17.0 | Part K | MIT (LICENSE.txt)
+222. simdjson (in pyarrow 26.0.1) | 5.0.5 | Part K | Apache License 2.0 (LICENSE) or MIT (LICENSE-MIT); code derived from PyTorch: BSD-3-Clause (header of src/internal/isadetection.h); parts under the Boost Software License 1.0
+223. uriparser (in pyarrow 26.0.1) | 1.0.2 | Part K | BSD-3-Clause (COPYING.BSD-3-Clause)
+224. bzip2 (libbz2, in pyarrow 26.0.1) | 1.0.8 | Part K | bzip2 licence, BSD-style (LICENSE; SPDX bzip2-1.0.6)
+225. xsimd (in pyarrow 26.0.1) | 14.3.0 | Part K | BSD-3-Clause (LICENSE)
+226. utf8_range (in pyarrow 26.0.1) | 7.36.2 (vcpkg port utf8-range; protobuf tag v36.2, third_party/utf8_range) | Part K | MIT licence (LICENSE)
     Appendix A. Full texts of licences that several libraries use (4 texts)
 
 Part A: libraries inside the Python package av (folder av.libs), x86_64 images only.
@@ -217,7 +246,7 @@ Part G: libraries inside the Python packages pyarrow, triton, tokenspeed-triton 
 Part H: libraries inside vllm and its GPU kernel packages (flashinfer, tilelang, xgrammar, deep_ep and others).
 Part I: libraries inside the Python packages nixl and mooncake-transfer-engine.
 Part J: libraries inside the Python packages cryptography, hf_transfer, cffi, uvloop, sentencepiece and google-crc32c.
-Part K: the Brotli build in place of Pillow's, in the runtime images built with rebuild_runtime_image.py --revision 2 or later (from 0.7.4.1 on).
+Part K: the runtime images built with rebuild_runtime_image.py --revision 2 or later (from 0.7.5 on): the Brotli build in place of Pillow's, the libraries in pyarrow 26.0.1 whose versions differ from pyarrow 26.0.0, and the libraries compiled into pyarrow 26.0.1 that pyarrow's LICENSE.txt does not name (checked in the -2 images only).
 
 A library version that several packages bring has one section, in the first Part that names it. Its Where lines name every package.
 Some packages compile in parts of the Boost C++ Libraries. The Boost Software License 1.0 does not require its text for machine-executable object code, so the file has no Boost section.
@@ -9970,6 +9999,7 @@ Where: ray-runtime-x86_64:ray2.58-vllm0.31.0: torch 2.13.0 (libtorch_cpu.so, lib
        ray-runtime-x86_64:2.58.0: torch 2.11.0, pyarrow 25.0.1 (lib .so, libarrow.so.2500), av 19.0.1, tilelang 0.1.9 (libtvm.so).
        ray-runtime-gb10:ray2.58-vllm0.31.0: torch 2.13.0+cu130, pyarrow 26.0.0, instanttensor 0.2.0 (_C .so), tilelang 0.1.12.
        ray-runtime-gb10:ray2.58-vllm0.29.0: torch 2.13.0+cu130, pyarrow 26.0.0, instanttensor 0.1.9, tilelang 0.1.12 (from the file list only; no signature scan).
+       ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: the packages of the images without -2, with pyarrow 26.0.1 in place of 26.0.0 (Arrow's cpp/src/arrow/c/dlpack_abi.h defines 1.3 at apache-arrow-26.0.1).
 Licence: Apache License 2.0 (LICENSE)
 Source archive: dlpack-1.3.tar.gz
   URL: https://github.com/dmlc/dlpack/archive/refs/tags/v1.3.tar.gz
@@ -10192,6 +10222,7 @@ Where: ray-runtime-x86_64:ray2.58-vllm0.31.0: torch 2.13.0 (libtorch_cpu.so, lib
        ray-runtime-x86_64:2.58.0: torch 2.11.0 (libtorch_cpu.so, libtorch_python.so), pyarrow 25.0.1 (libarrow.so.2500).
        ray-runtime-gb10:ray2.58-vllm0.31.0: torch 2.13.0+cu130 (libtorch_cpu.so), pyarrow 26.0.0 (libarrow.so.2600).
        ray-runtime-gb10:ray2.58-vllm0.29.0: torch 2.13.0+cu130 and pyarrow 26.0.0 (from the file list only; same versions as ray-runtime-gb10:ray2.58-vllm0.31.0).
+       ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: the packages of the images without -2, with pyarrow 26.0.1 in place of 26.0.0 (libarrow.so.2600 in the x86_64 image holds nlohmann::json_abi_v3_12_0; Arrow's versions.txt and the vcpkg port at the pinned baseline give 3.12.0).
        ray-runtime-x86_64:ray2.58-vllm0.31.0, ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0: Python package pyarrow 26.0.0 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 images)
        ray-runtime-x86_64:2.58.0: Python package pyarrow 25.0.1
        File libarrow.so (inline namespace json_abi_v3_12_0, pulled in by opentelemetry-cpp).
@@ -10240,6 +10271,7 @@ Where: ray-runtime-x86_64:ray2.58-vllm0.31.0: torch 2.13.0 (libtorch_cuda.so), t
        ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0: torch 2.13.0+cu130 (libtorch_cuda.so), triton 3.7.1 (libproton.so), runai_model_streamer_gcs 0.16.1 (libstreamergcs.so).
        triton: compiled into libproton.so (Proton, third_party/proton). Triton's setup.py downloads the headers include.zip of nlohmann/json v3.11.3 and passes them as JSON_INCLUDE_DIR (tags v3.7.1 and v3.6.0).
        runai-model-streamer-gcs: compiled into runai_model_streamer/libstreamer/lib/libstreamergcs.so (Bazel build of run-ai/runai-model-streamer tag 0.16.1; dependencies from google-cloud-cpp v2.37.0 and gRPC v1.69.0).
+       ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1, file libarrow.so.2600: the copy in azure-core 1.16.4 (sdk/core/azure-core/inc/azure/core/internal/json/json.hpp, version 3.11.3, namespace Azure::Core::Json::_internal; section 217).
 Licence: MIT (LICENSE.MIT)
 Source archive: json-3.11.3.tar.gz
   URL: https://github.com/nlohmann/json/archive/refs/tags/v3.11.3.tar.gz
@@ -12897,6 +12929,7 @@ Library: abseil-cpp (in pyarrow)
 Version: LTS 20260107 (vcpkg port 20260107.1)
 Where: ray-runtime-x86_64:ray2.58-vllm0.31.0, ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0: Python package pyarrow 26.0.0 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 images)
        ray-runtime-x86_64:2.58.0: Python package pyarrow 25.0.1
+       ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (namespace absl::lts_20260107 in the x86_64 image; vcpkg port 20260107.1 at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47, tag apache-arrow-26.0.1).
        Files libarrow.so, libarrow_acero.so, libarrow_compute.so and others (namespace absl::lts_20260107).
        Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 9b965a116838c6cdcd36bca60d1b81b030c8ab8d in .env at tag apache-arrow-26.0.0).
 Licence: Apache License 2.0 (LICENSE)
@@ -13274,13 +13307,14 @@ Library: mimalloc (in pyarrow)
 Version: 3.4.1 (by Arrow's build pin)
 Where: ray-runtime-x86_64:ray2.58-vllm0.31.0, ray-runtime-gb10:ray2.58-vllm0.31.0 and ray-runtime-gb10:ray2.58-vllm0.29.0: Python package pyarrow 26.0.0 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 images)
        ray-runtime-x86_64:2.58.0: Python package pyarrow 25.0.1
+       ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (the same version pin and SHA-256 in cpp/thirdparty/versions.txt at tag apache-arrow-26.0.1).
        Files libarrow.so and lib.cpython-312-*.so (symbol mimalloc_memory_pool and mimalloc_version).
        Bundled build of Arrow (cpp/thirdparty/versions.txt at tags apache-arrow-26.0.0 and apache-arrow-25.0.1; mimalloc is not in the vcpkg manifest).
 Licence: MIT licence (LICENSE)
 Source archive: mimalloc-3.4.1.tar.gz
   URL: https://github.com/microsoft/mimalloc/archive/v3.4.1.tar.gz
   SHA-256: 37107a52c16baa80c5f74861dddda7b27bb9949e41a6637691867a94c88ca446
-  Verified: SHA-256 equals ARROW_MIMALLOC_BUILD_SHA256_CHECKSUM in Arrow's cpp/thirdparty/versions.txt at tags apache-arrow-26.0.0 and apache-arrow-25.0.1
+  Verified: SHA-256 equals ARROW_MIMALLOC_BUILD_SHA256_CHECKSUM in Arrow's cpp/thirdparty/versions.txt at tags apache-arrow-26.0.1, apache-arrow-26.0.0 and apache-arrow-25.0.1
 Texts:
   mimalloc-3.4.1/LICENSE
 Note: The binary shows mimalloc 3.x (option prefix mimalloc_, symbol mi_thread_locals_version), but holds no readable version string.
@@ -18949,6 +18983,7 @@ Version: 0.8.3
 Where: ray-runtime-gb10:ray2.58-vllm0.31.0 (nixl_cu12 and nixl_cu13 1.4.1), ray-runtime-gb10:ray2.58-vllm0.29.0 (nixl_cu12 and nixl_cu13 1.3.2) and ray-runtime-x86_64:2.58.0 (nixl-cu12 and nixl-cu13 1.3.1)
        Python packages nixl_cu12 / nixl_cu13 (nixl-cu12 / nixl-cu13 in the x86_64 image); copy in libaws-checksums-*.so.1.0.0 (source/external/xxhash.c, symbols XXH3_*)
        Built by NIXL's manylinux build file contrib/Dockerfile.manylinux (ai-dynamo/nixl, tags v1.4.1, v1.3.2 and v1.3.1) and copied into the wheel by auditwheel. Cloned as aws-sdk-cpp tag 1.11.760 with submodules (crt/aws-crt-cpp, then crt/* at the commit pinned by aws-crt-cpp commit 9eeb40fb).
+       ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1, file libarrow_s3.so.2600: the same copy in aws-checksums 1.0.1 (section 212).
 Licence: BSD-2-Clause (LICENSE; the library part)
 Source archive: xxHash-e626a72bc232.tar.gz
   URL: https://github.com/Cyan4973/xxHash/archive/e626a72bc2321cd320e953a0ccf1584cad60f363.tar.gz
@@ -22819,6 +22854,7 @@ Library: crc32c (google/crc32c)
 Version: 1.1.2 (commit 02e65f4fd3065d27b2e29324800ca6d04df16126)
 Where: ray-runtime-gb10:ray2.58-vllm0.31.0: Python package google_crc32c 1.9.0, file google_crc32c.libs/libcrc32c-f753397d.so.1.1.0.
        ray-runtime-gb10:ray2.58-vllm0.29.0: Python package google_crc32c 1.8.0, file google_crc32c.libs/libcrc32c-f753397d.so.1.1.0.
+       ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1, file libarrow.so.2600 (symbol crc32c_value), from the vcpkg port crc32c 1.1.2 (REF 1.1.2) at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47.
 Licence: BSD 3-Clause (LICENSE)
 Source archive: crc32c-1.1.2.tar.gz
   URL: https://github.com/google/crc32c/archive/refs/tags/1.1.2.tar.gz
@@ -24759,3 +24795,1062 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+==============================================================================
+Library: opentelemetry-cpp (in pyarrow 26.0.1), with its copy of abseil (namespace absl::otel_v1)
+Version: 1.29.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (opentelemetry-cpp is linked in; its nostd::variant is a copy of abseil code in namespace absl::otel_v1).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE)
+Source archive: opentelemetry-cpp-1.29.0.tar.gz
+  URL: https://github.com/open-telemetry/opentelemetry-cpp/archive/refs/tags/v1.29.0.tar.gz
+  SHA-256: 63effc2b0aaef32c9543bd95c8c227f1c80da8248392a6d97e8a2c3ffbcf7ea1
+  Verified: Git commit id in the tar header equals the commit of the release tag (checked with the GitHub API). SHA-256 computed from the download; the upstream does not publish a checksum for this archive.
+Texts:
+  opentelemetry-cpp-1.29.0/LICENSE
+  opentelemetry-cpp-1.29.0/api/include/opentelemetry/nostd/internal/absl/README.md
+Note: Evidence for the version: libarrow.so.2600 in the x86_64 image holds the path opentelemetry-cpp/src/v1.29.0-a7cfeb0d25.clean and the version string 1.29.0. The vcpkg port at the pinned baseline is 1.29.0.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+Note: Both texts are the same as in opentelemetry-cpp 1.27.0 (section 84).
+==============================================================================
+
+----- opentelemetry-cpp-1.29.0/LICENSE: identical to opentelemetry-cpp-1.27.0/LICENSE in section 84 (SHA-256 c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4) -----
+
+----- opentelemetry-cpp-1.29.0/api/include/opentelemetry/nostd/internal/absl/README.md: identical to opentelemetry-cpp-1.27.0/api/include/opentelemetry/nostd/internal/absl/README.md in section 84 (SHA-256 7581e8750757463dec471ccde5ef416444db19ca5d9327c806e21bf9b451e308) -----
+
+==============================================================================
+Library: cJSON (in aws-sdk-cpp, in pyarrow 26.0.1)
+Version: cJSON copy shipped with aws-sdk-cpp 1.11.900 (symbols cJSON_AS4CPP_*)
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600, compiled from aws-sdk-cpp 1.11.900 (src/aws-cpp-sdk-core/source/external/cjson).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: MIT licence (header of cJSON.h); aws-sdk-cpp itself: Apache License 2.0 (LICENSE.txt)
+Source archive: aws-sdk-cpp-1.11.900.tar.gz
+  URL: https://github.com/aws/aws-sdk-cpp/archive/refs/tags/1.11.900.tar.gz
+  SHA-256: 35a895edbcf174ed8587859af62fcca85868e82034d019a5e584e27893dc7909
+  Verified: Git commit id in the tar header equals the commit of the release tag (checked with the GitHub API). SHA-256 computed from the download; the upstream does not publish a checksum for this archive.
+Texts:
+  aws-sdk-cpp-1.11.900/src/aws-cpp-sdk-core/include/aws/core/external/cjson/cJSON.h, lines 1 to 21
+  aws-sdk-cpp-1.11.900/LICENSE.txt
+  aws-sdk-cpp-1.11.900/NOTICE.txt
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the string 1.11.900 and the symbols cJSON_AS4CPP_*. The vcpkg port at the pinned baseline is aws-sdk-cpp 1.11.900.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+Note: The three texts are the same as in aws-sdk-cpp 1.11.800 (section 85).
+==============================================================================
+
+----- aws-sdk-cpp-1.11.900/src/aws-cpp-sdk-core/include/aws/core/external/cjson/cJSON.h, lines 1 to 21: identical to aws-sdk-cpp-1.11.800/src/aws-cpp-sdk-core/include/aws/core/external/cjson/cJSON.h, lines 1 to 21 in section 85 (SHA-256 3384d75264549cd04a5c00538a15871785f3f6ba60a779781df747d591655892) -----
+
+----- aws-sdk-cpp-1.11.900/LICENSE.txt: identical to aws-sdk-cpp-1.11.800/LICENSE.txt in section 85 (SHA-256 d721f7df04e3f82ff104de91a734c4e2ea40e8e4bb2f89dc4d4c7dd6ebbecb40) -----
+
+----- aws-sdk-cpp-1.11.900/NOTICE.txt: identical to aws-sdk-cpp-1.11.800/NOTICE.txt in section 85 (SHA-256 8f43c4888a1e14f48c102b3f5556d581d02ea3afc9cbe31a2b714dae9383ef36) -----
+
+==============================================================================
+Library: utf8proc (in pyarrow 26.0.1)
+Version: 2.12.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_compute.so.2600 (symbol utf8proc_version).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: MIT licence and Unicode data licence (LICENSE.md)
+Source archive: utf8proc-2.12.0.tar.gz
+  URL: https://github.com/JuliaStrings/utf8proc/archive/refs/tags/v2.12.0.tar.gz
+  SHA-256: f564011d38b2888d583d510b08e69ffa15aa117155db1b9b49ef1dfe1fa25111
+  Verified: Git commit id in the tar header equals the commit of the release tag (checked with the GitHub API). SHA-256 computed from the download; the upstream does not publish a checksum for this archive.
+Texts:
+  utf8proc-2.12.0/LICENSE.md
+Note: Evidence for the version: libarrow_compute.so.2600 in the x86_64 image holds the string 2.12.0 (the value of utf8proc_version). The vcpkg port at the pinned baseline is 2.12.0.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- utf8proc-2.12.0/LICENSE.md: identical to utf8proc-2.11.3/LICENSE.md in section 87 (SHA-256 3b510150d34f248a221bb88e1d811238d6c6c18b51231822c42974c39bb07256) -----
+
+==============================================================================
+Library: AWS Common Runtime for C++ (aws-crt-cpp, in pyarrow 26.0.1)
+Version: 0.44.1
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path aws-crt-cpp/src/v0.44.1-38570af36d.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE)
+Source archive: aws-crt-cpp-0.44.1.tar.gz
+  URL: https://github.com/awslabs/aws-crt-cpp/archive/v0.44.1.tar.gz
+  SHA-256: 9f0db27188227a75bf0e259a5e292ae74699c2ebf020090f6f1964d1268b0545
+  Verified: SHA-512 equals the pin in the vcpkg port aws-crt-cpp at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v0.44.1 (checked with the GitHub API).
+Texts:
+  aws-crt-cpp-0.44.1/LICENSE
+  aws-crt-cpp-0.44.1/NOTICE
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path aws-crt-cpp/src/v0.44.1-38570af36d.clean. The vcpkg port at the pinned baseline is 0.44.1.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-crt-cpp-0.44.1/LICENSE: identical to flatbuffers-25.2.10/LICENSE in section 64 (SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30) -----
+
+----- aws-crt-cpp-0.44.1/NOTICE: identical to aws-crt-cpp-9eeb40fb3f93fe74b2b53bf6a621a98afdeb9436/NOTICE in section 146 (SHA-256 90f9b4a63a71d4a70420242c414b2fe24ee809c094c2dbac3b8871a646469293) -----
+
+==============================================================================
+Library: AWS Common Runtime: aws-c-auth (in pyarrow 26.0.1)
+Version: 1.0.1
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path aws-c-auth/src/v1.0.1-a09967b84b.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE)
+Source archive: aws-c-auth-1.0.1.tar.gz
+  URL: https://github.com/awslabs/aws-c-auth/archive/v1.0.1.tar.gz
+  SHA-256: 88e1587d01fc6d172144453f72dca6f64920785b138ad383626f64ccfe85c686
+  Verified: SHA-512 equals the pin in the vcpkg port aws-c-auth at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.0.1 (checked with the GitHub API).
+Texts:
+  aws-c-auth-1.0.1/LICENSE
+  aws-c-auth-1.0.1/NOTICE
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path aws-c-auth/src/v1.0.1-a09967b84b.clean. The vcpkg port at the pinned baseline is 1.0.1.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-c-auth-1.0.1/LICENSE: identical to flatbuffers-25.2.10/LICENSE in section 64 (SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30) -----
+
+----- aws-c-auth-1.0.1/NOTICE -----
+AWS C Auth
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+SPDX-License-Identifier: Apache-2.0.
+
+==============================================================================
+Library: AWS Common Runtime: aws-c-cal (in pyarrow 26.0.1)
+Version: 1.0.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path aws-c-cal/src/v1.0.0-618a68f81e.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE)
+Source archive: aws-c-cal-1.0.0.tar.gz
+  URL: https://github.com/awslabs/aws-c-cal/archive/v1.0.0.tar.gz
+  SHA-256: 9c6d424d206dd7822aa44fa39ce31575dcbaa83133620abdac8e56e4cea9667c
+  Verified: SHA-512 equals the pin in the vcpkg port aws-c-cal at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.0.0 (checked with the GitHub API).
+Texts:
+  aws-c-cal-1.0.0/LICENSE
+  aws-c-cal-1.0.0/NOTICE
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path aws-c-cal/src/v1.0.0-618a68f81e.clean. The vcpkg port at the pinned baseline is 1.0.0.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-c-cal-1.0.0/LICENSE: identical to aws-c-cal-1cb9412158890201a6ffceed779f90fe1f48180c/LICENSE in section 148 (SHA-256 09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b) -----
+
+----- aws-c-cal-1.0.0/NOTICE -----
+AWS C Cal
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+SPDX-License-Identifier: Apache-2.0.
+
+==============================================================================
+Library: AWS Common Runtime: aws-c-common (in pyarrow 26.0.1)
+Version: 1.0.3
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path aws-c-common/src/v1.0.3-d89be00075.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE); its copies of cJSON 1.7.19 and libcbor 0.13.0 (MIT) and of ittnotify.h (BSD-3-Clause): THIRD-PARTY-LICENSES.txt
+Source archive: aws-c-common-1.0.3.tar.gz
+  URL: https://github.com/awslabs/aws-c-common/archive/v1.0.3.tar.gz
+  SHA-256: 3c204c2a457b0282dd7d1e7edf14ff81bced6928199d12839103e2d4311893a7
+  Verified: SHA-512 equals the pin in the vcpkg port aws-c-common at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.0.3 (checked with the GitHub API).
+Texts:
+  aws-c-common-1.0.3/LICENSE
+  aws-c-common-1.0.3/NOTICE
+  aws-c-common-1.0.3/THIRD-PARTY-LICENSES.txt
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path aws-c-common/src/v1.0.3-d89be00075.clean. The vcpkg port at the pinned baseline is 1.0.3.
+Note: libarrow_s3.so.2600 in the x86_64 image holds cJSON and libcbor symbols (cJSON_*, cbor_*).
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-c-common-1.0.3/LICENSE: identical to flatbuffers-25.2.10/LICENSE in section 64 (SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30) -----
+
+----- aws-c-common-1.0.3/NOTICE: identical to aws-c-common-95515a8b1ff40d5bb14f965ca4cbbe99ad1843df/NOTICE in section 149 (SHA-256 f43576ad8c3330cd2647c8e8dc3572d8bf7dfc47a13d56dbdb8c1abbef900367) -----
+
+----- aws-c-common-1.0.3/THIRD-PARTY-LICENSES.txt: identical to aws-c-common-95515a8b1ff40d5bb14f965ca4cbbe99ad1843df/THIRD-PARTY-LICENSES.txt in section 149 (SHA-256 f61f646e205572cfeac91f5fd01c193009b0c9d9e3eba7767f16657fa813e20c) -----
+
+==============================================================================
+Library: AWS Common Runtime: aws-c-compression (in pyarrow 26.0.1)
+Version: 1.0.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (symbols aws_huffman_*).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE)
+Source archive: aws-c-compression-1.0.0.tar.gz
+  URL: https://github.com/awslabs/aws-c-compression/archive/v1.0.0.tar.gz
+  SHA-256: d8e934da2086bfec41f97a0cff749d926f66ccb90f2052f1d70841916c1bf4d7
+  Verified: SHA-512 equals the pin in the vcpkg port aws-c-compression at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.0.0 (checked with the GitHub API).
+Texts:
+  aws-c-compression-1.0.0/LICENSE
+  aws-c-compression-1.0.0/NOTICE
+Note: Evidence: libarrow_s3.so.2600 in the x86_64 image holds the symbols aws_huffman_* and the error strings of aws-c-compression, but no source path with a version. The vcpkg port at the pinned baseline is 1.0.0.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-c-compression-1.0.0/LICENSE: identical to flatbuffers-25.2.10/LICENSE in section 64 (SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30) -----
+
+----- aws-c-compression-1.0.0/NOTICE -----
+AWS C Compression
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+SPDX-License-Identifier: Apache-2.0.
+
+==============================================================================
+Library: AWS Common Runtime: aws-c-event-stream (in pyarrow 26.0.1)
+Version: 1.0.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path aws-c-event-stream/src/v1.0.0-12b3161c1e.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE)
+Source archive: aws-c-event-stream-1.0.0.tar.gz
+  URL: https://github.com/awslabs/aws-c-event-stream/archive/v1.0.0.tar.gz
+  SHA-256: c3817ab04bf9c70fa3582a31243666a9a643ebe45f121f58d5fef5ff4787f8e0
+  Verified: SHA-512 equals the pin in the vcpkg port aws-c-event-stream at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.0.0 (checked with the GitHub API).
+Texts:
+  aws-c-event-stream-1.0.0/LICENSE
+  aws-c-event-stream-1.0.0/NOTICE
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path aws-c-event-stream/src/v1.0.0-12b3161c1e.clean. The vcpkg port at the pinned baseline is 1.0.0.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-c-event-stream-1.0.0/LICENSE: identical to flatbuffers-25.2.10/LICENSE in section 64 (SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30) -----
+
+----- aws-c-event-stream-1.0.0/NOTICE -----
+AWS C Event Stream
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+SPDX-License-Identifier: Apache-2.0.
+
+==============================================================================
+Library: AWS Common Runtime: aws-c-http (in pyarrow 26.0.1)
+Version: 1.1.1
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path aws-c-http/src/v1.1.1-87a9a83c45.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE)
+Source archive: aws-c-http-1.1.1.tar.gz
+  URL: https://github.com/awslabs/aws-c-http/archive/v1.1.1.tar.gz
+  SHA-256: 3074b3e022ed7daf14a550b8df80bf14428ee9af0b65773443407effa1c84812
+  Verified: SHA-512 equals the pin in the vcpkg port aws-c-http at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.1.1 (checked with the GitHub API).
+Texts:
+  aws-c-http-1.1.1/LICENSE
+  aws-c-http-1.1.1/NOTICE
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path aws-c-http/src/v1.1.1-87a9a83c45.clean. The vcpkg port at the pinned baseline is 1.1.1.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-c-http-1.1.1/LICENSE: identical to flatbuffers-25.2.10/LICENSE in section 64 (SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30) -----
+
+----- aws-c-http-1.1.1/NOTICE -----
+AWS C Http
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+SPDX-License-Identifier: Apache-2.0.
+
+==============================================================================
+Library: AWS Common Runtime: aws-c-io (in pyarrow 26.0.1)
+Version: 1.1.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path aws-c-io/src/v1.1.0-ba7a133944.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE)
+Source archive: aws-c-io-1.1.0.tar.gz
+  URL: https://github.com/awslabs/aws-c-io/archive/v1.1.0.tar.gz
+  SHA-256: a437ec3b5929582d79f43904e4939626db19d6fd30c44cb16841bc70c7d6548b
+  Verified: SHA-512 equals the pin in the vcpkg port aws-c-io at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.1.0 (checked with the GitHub API).
+Texts:
+  aws-c-io-1.1.0/LICENSE
+  aws-c-io-1.1.0/NOTICE
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path aws-c-io/src/v1.1.0-ba7a133944.clean. The vcpkg port at the pinned baseline is 1.1.0.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-c-io-1.1.0/LICENSE: identical to flatbuffers-25.2.10/LICENSE in section 64 (SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30) -----
+
+----- aws-c-io-1.1.0/NOTICE -----
+AWS C Io
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+SPDX-License-Identifier: Apache-2.0.
+
+The source/pkcs11/v2.40/pkcs11.h header file is based on Public Domain content from https://github.com/latchset/pkcs11-headers
+
+==============================================================================
+Library: AWS Common Runtime: aws-c-mqtt (in pyarrow 26.0.1)
+Version: 1.1.2
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path aws-c-mqtt/src/v1.1.2-6abb14eb71.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE)
+Source archive: aws-c-mqtt-1.1.2.tar.gz
+  URL: https://github.com/awslabs/aws-c-mqtt/archive/v1.1.2.tar.gz
+  SHA-256: 7ef8f2a031992cc42564bba4e3f937fec925247051da6e0c730aa964639d284f
+  Verified: SHA-512 equals the pin in the vcpkg port aws-c-mqtt at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.1.2 (checked with the GitHub API).
+Texts:
+  aws-c-mqtt-1.1.2/LICENSE
+  aws-c-mqtt-1.1.2/NOTICE
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path aws-c-mqtt/src/v1.1.2-6abb14eb71.clean. The vcpkg port at the pinned baseline is 1.1.2.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-c-mqtt-1.1.2/LICENSE: identical to flatbuffers-25.2.10/LICENSE in section 64 (SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30) -----
+
+----- aws-c-mqtt-1.1.2/NOTICE -----
+AWS C Mqtt
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+SPDX-License-Identifier: Apache-2.0.
+
+==============================================================================
+Library: AWS Common Runtime: aws-c-s3 (in pyarrow 26.0.1)
+Version: 1.3.1
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path aws-c-s3/src/v1.3.1-99cdff7238.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE)
+Source archive: aws-c-s3-1.3.1.tar.gz
+  URL: https://github.com/awslabs/aws-c-s3/archive/v1.3.1.tar.gz
+  SHA-256: 95a3a100c1259990a5272bef9ffcbc92afe9afd5e0d112f4d496fd5673fbfa9a
+  Verified: SHA-512 equals the pin in the vcpkg port aws-c-s3 at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.3.1 (checked with the GitHub API).
+Texts:
+  aws-c-s3-1.3.1/LICENSE
+  aws-c-s3-1.3.1/NOTICE
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path aws-c-s3/src/v1.3.1-99cdff7238.clean. The vcpkg port at the pinned baseline is 1.3.1.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-c-s3-1.3.1/LICENSE: identical to aws-c-cal-1cb9412158890201a6ffceed779f90fe1f48180c/LICENSE in section 148 (SHA-256 09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b) -----
+
+----- aws-c-s3-1.3.1/NOTICE -----
+Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+
+==============================================================================
+Library: AWS Common Runtime: aws-c-sdkutils (in pyarrow 26.0.1)
+Version: 1.0.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path aws-c-sdkutils/src/v1.0.0-4294c0ea17.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE)
+Source archive: aws-c-sdkutils-1.0.0.tar.gz
+  URL: https://github.com/awslabs/aws-c-sdkutils/archive/v1.0.0.tar.gz
+  SHA-256: ddf9d09ba137ad0697afe1c09f5d778d6b2f1aadb277dffd231ff615ae34bc82
+  Verified: SHA-512 equals the pin in the vcpkg port aws-c-sdkutils at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.0.0 (checked with the GitHub API).
+Texts:
+  aws-c-sdkutils-1.0.0/LICENSE
+  aws-c-sdkutils-1.0.0/NOTICE
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path aws-c-sdkutils/src/v1.0.0-4294c0ea17.clean. The vcpkg port at the pinned baseline is 1.0.0.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-c-sdkutils-1.0.0/LICENSE: identical to aws-c-cal-1cb9412158890201a6ffceed779f90fe1f48180c/LICENSE in section 148 (SHA-256 09e8a9bcec8067104652c168685ab0931e7868f9c8284b66f5ae6edae5f1130b) -----
+
+----- aws-c-sdkutils-1.0.0/NOTICE: identical to aws-c-s3-1.3.1/NOTICE in section 210 (SHA-256 d4290ed64c2edd0fce1d84e3f9dfb2881240fe534def76b8cd29ed6af683e287) -----
+
+==============================================================================
+Library: AWS Common Runtime: aws-checksums (in pyarrow 26.0.1)
+Version: 1.0.1
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path aws-checksums/src/v1.0.1-bdb9bb663f.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE); xxhash code inside: BSD-2-Clause (xxHash 0.8.3, section 159)
+Source archive: aws-checksums-1.0.1.tar.gz
+  URL: https://github.com/awslabs/aws-checksums/archive/v1.0.1.tar.gz
+  SHA-256: b24d4896e8406ddff8080037936c86d539929369918265694bedcb887cbe602b
+  Verified: SHA-512 equals the pin in the vcpkg port aws-checksums at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.0.1 (checked with the GitHub API).
+Texts:
+  aws-checksums-1.0.1/LICENSE
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path aws-checksums/src/v1.0.1-bdb9bb663f.clean. The vcpkg port at the pinned baseline is 1.0.1.
+Note: source/external/xxhash.h at tag v1.0.1 defines XXH_VERSION 0.8.3; libarrow_s3.so.2600 in the x86_64 image holds the symbol aws_checksums_xxhash_init.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- aws-checksums-1.0.1/LICENSE: identical to aws-sdk-cpp-b7e4f687dd89fab2a2d41220a7c76f6fb8677ea3/LICENSE in section 145 (SHA-256 b40930bbcf80744c86c46a12bc9da056641d722716c378f5659b9e555ef833e1) -----
+
+==============================================================================
+Library: s2n-tls (s2n, in pyarrow 26.0.1)
+Version: 1.7.6
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow_s3.so.2600 (source path s2n/src/v1.7.6-df55717cea.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE, NOTICE)
+Source archive: s2n-tls-1.7.6.tar.gz
+  URL: https://github.com/aws/s2n-tls/archive/v1.7.6.tar.gz
+  SHA-256: 31b7a6cc287799327fb414072d6d71168daa859939898726f84ca54fc6e45c3b
+  Verified: SHA-512 equals the pin in the vcpkg port s2n at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v1.7.6 (checked with the GitHub API).
+Texts:
+  s2n-tls-1.7.6/LICENSE
+  s2n-tls-1.7.6/NOTICE
+Note: Evidence for the version: libarrow_s3.so.2600 in the x86_64 image holds the path s2n/src/v1.7.6-df55717cea.clean. The vcpkg port at the pinned baseline is 1.7.6.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- s2n-tls-1.7.6/LICENSE: identical to flatbuffers-25.2.10/LICENSE in section 64 (SHA-256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30) -----
+
+----- s2n-tls-1.7.6/NOTICE: identical to s2n-tls-3276a0876054e9efbeab4a42f34ef60b0bf58c91/NOTICE in section 158 (SHA-256 b009d59fea9a0d7fed87b24f6b174a6ac41e1cf94ce77a8160e29997a4c7883c) -----
+
+==============================================================================
+Library: curl (libcurl, in pyarrow 26.0.1)
+Version: 8.23.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       Files libarrow.so.2600 and libarrow_s3.so.2600 (source path curl/src/url-8_23_0-7ec8cad9a3.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: curl licence (COPYING); ISC licence (headers of lib/curlx/inet_ntop.c and lib/curlx/inet_pton.c)
+Source archive: curl-curl-8_23_0.tar.gz
+  URL: https://github.com/curl/curl/archive/curl-8_23_0.tar.gz
+  SHA-256: d0605d5883124ef5ae64c6d2b307e1417c482b362583b57491fdf37d9a99a792
+  Verified: SHA-512 equals the pin in the vcpkg port curl at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag curl-8_23_0 (checked with the GitHub API).
+Texts:
+  curl-curl-8_23_0/COPYING
+  curl-curl-8_23_0/lib/curlx/inet_ntop.c, lines 1 to 18
+  curl-curl-8_23_0/lib/curlx/inet_pton.c, lines 1 to 19
+Note: Evidence for the version: libarrow.so.2600 and libarrow_s3.so.2600 in the x86_64 image hold the path curl/src/url-8_23_0-7ec8cad9a3.clean. The vcpkg port at the pinned baseline is 8.23.0.
+Note: The only other licence named in the library sources (lib/) is ISC, in the two files above; both are compiled in (symbols curlx_inet_ntop and curlx_inet_pton).
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- curl-curl-8_23_0/COPYING: identical to curl-8c908d2d0a6d32abdedda2c52e90bd56ec76c24d/COPYING in section 141 (SHA-256 82f2f4427d6545ee5aaac4f0b80428da6cc8ba41c2cf5da3a03680ec327b9681) -----
+
+----- curl-curl-8_23_0/lib/curlx/inet_ntop.c, lines 1 to 18 -----
+/*
+ * Copyright (C) 1996-2022  Internet Software Consortium.
+ *
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND INTERNET SOFTWARE CONSORTIUM
+ * DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL
+ * INTERNET SOFTWARE CONSORTIUM BE LIABLE FOR ANY SPECIAL, DIRECT,
+ * INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING
+ * FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT,
+ * NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION
+ * WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ *
+ * SPDX-License-Identifier: ISC
+ */
+
+----- curl-curl-8_23_0/lib/curlx/inet_pton.c, lines 1 to 19 -----
+/* This is from the BIND 4.9.4 release, modified to compile by itself */
+
+/* Copyright (c) Internet Software Consortium.
+ *
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND INTERNET SOFTWARE CONSORTIUM DISCLAIMS
+ * ALL WARRANTIES WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES
+ * OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL INTERNET SOFTWARE
+ * CONSORTIUM BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL
+ * DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR
+ * PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS
+ * ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS
+ * SOFTWARE.
+ *
+ * SPDX-License-Identifier: ISC
+ */
+
+==============================================================================
+Library: libxml2 (in pyarrow 26.0.1)
+Version: 2.15.4
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (source path libxml2/src/v2.15.4-af70ac4ff8.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: MIT (Copyright)
+Source archive: libxml2-2.15.4.tar.gz
+  URL: https://github.com/GNOME/libxml2/archive/v2.15.4.tar.gz
+  SHA-256: bb01bd9ac9a7403f9706816fd6d3e7888041d32b0211075feb20e755d2a9f29d
+  Verified: SHA-512 equals the pin in the vcpkg port libxml2 at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v2.15.4 (checked with the GitHub API).
+Texts:
+  libxml2-2.15.4/Copyright
+Note: Evidence for the version: libarrow.so.2600 in the x86_64 image holds the path libxml2/src/v2.15.4-af70ac4ff8.clean. The vcpkg port at the pinned baseline is 2.15.4.
+Note: The licence text is the file named Copyright.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- libxml2-2.15.4/Copyright: identical to libxml2-c94eb0210183b9d7cb43f8e7fddc6be55843ef49/Copyright in section 142 (SHA-256 5d4873884a890122a4b9b20ad56ac6f7da1d796a5bfcf04a427970ac96217626) -----
+
+==============================================================================
+Library: google-cloud-cpp (Google Cloud C++ client library, in pyarrow 26.0.1)
+Version: 2.37.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (source path google-cloud-cpp/src/v2.37.0-dcffbfa290.clean).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE)
+Source archive: google-cloud-cpp-2.37.0.tar.gz
+  URL: https://github.com/googleapis/google-cloud-cpp/archive/v2.37.0.tar.gz
+  SHA-256: 10867580483cb338e7d50920c2383698f3572cc6b4c7d072e38d5f43755cbd80
+  Verified: SHA-512 equals the pin in the vcpkg port google-cloud-cpp at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v2.37.0 (checked with the GitHub API).
+Texts:
+  google-cloud-cpp-2.37.0/LICENSE
+Note: Evidence for the version: libarrow.so.2600 in the x86_64 image holds the path google-cloud-cpp/src/v2.37.0-dcffbfa290.clean. The vcpkg port at the pinned baseline is 2.37.0.
+Note: Arrow's ci/vcpkg/vcpkg.json asks for its storage feature only.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- google-cloud-cpp-2.37.0/LICENSE: identical to opentelemetry-cpp-1.27.0/LICENSE in section 84 (SHA-256 c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4) -----
+
+==============================================================================
+Library: Azure SDK for C++: azure-core (in pyarrow 26.0.1)
+Version: 1.16.4
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (symbols in namespace Azure::Core).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: MIT (LICENSE.txt)
+Source archive: azure-sdk-for-cpp-azure-core_1.16.4.tar.gz
+  URL: https://github.com/Azure/azure-sdk-for-cpp/archive/azure-core_1.16.4.tar.gz
+  SHA-256: 25f8badf23c66ae82debd95e0d074d6269b276e5fa2ce5d4d3cff38fda9ab8c2
+  Verified: SHA-512 equals the pin in the vcpkg port azure-core-cpp at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag azure-core_1.16.4 (checked with the GitHub API).
+Texts:
+  azure-sdk-for-cpp-azure-core_1.16.4/LICENSE.txt
+Note: Evidence: libarrow.so.2600 in the x86_64 image holds no version string for this library. The version is that of the vcpkg port at the pinned baseline.
+Note: azure-core has a copy of nlohmann/json 3.11.3 (sdk/core/azure-core/inc/azure/core/internal/json/json.hpp, namespace Azure::Core::Json::_internal); see section 47.
+Note: LICENSE.txt has CRLF line endings. Its text is the same as in section 144, where the line endings were converted to LF.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- azure-sdk-for-cpp-azure-core_1.16.4/LICENSE.txt: identical to azure-sdk-for-cpp-9ada70c530db9dc08c2b15c9c9886641b7a06504/LICENSE.txt in section 144 (SHA-256 9906940f61b1f0b533fa7d99baf55178b2808fbe113ea51dfbfad8572ccd5f2b) -----
+
+==============================================================================
+Library: Azure SDK for C++: azure-identity (in pyarrow 26.0.1)
+Version: 1.13.3
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (symbols in namespace Azure::Identity).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: MIT (LICENSE.txt)
+Source archive: azure-sdk-for-cpp-azure-identity_1.13.3.tar.gz
+  URL: https://github.com/Azure/azure-sdk-for-cpp/archive/azure-identity_1.13.3.tar.gz
+  SHA-256: 4e83559e53b475e25f6a142604a477609b271111982bd2c88c8a4fe371338fcc
+  Verified: SHA-512 equals the pin in the vcpkg port azure-identity-cpp at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag azure-identity_1.13.3 (checked with the GitHub API).
+Texts:
+  azure-sdk-for-cpp-azure-identity_1.13.3/LICENSE.txt
+Note: Evidence: libarrow.so.2600 in the x86_64 image holds no version string for this library. The version is that of the vcpkg port at the pinned baseline.
+Note: LICENSE.txt has CRLF line endings. Its text is the same as in section 144, where the line endings were converted to LF.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- azure-sdk-for-cpp-azure-identity_1.13.3/LICENSE.txt: identical to azure-sdk-for-cpp-9ada70c530db9dc08c2b15c9c9886641b7a06504/LICENSE.txt in section 144 (SHA-256 9906940f61b1f0b533fa7d99baf55178b2808fbe113ea51dfbfad8572ccd5f2b) -----
+
+==============================================================================
+Library: Azure SDK for C++: azure-storage-common (in pyarrow 26.0.1)
+Version: 12.15.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (symbols in namespace Azure::Storage, such as StorageSharedKeyCredential and StorageException).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: MIT (LICENSE.txt)
+Source archive: azure-sdk-for-cpp-azure-storage-common_12.15.0.tar.gz
+  URL: https://github.com/Azure/azure-sdk-for-cpp/archive/azure-storage-common_12.15.0.tar.gz
+  SHA-256: 23a10c84418f6d8c07858277f3b8e7c7344008f1ab9eacabdc485fb0744903e5
+  Verified: SHA-512 equals the pin in the vcpkg port azure-storage-common-cpp at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag azure-storage-common_12.15.0 (checked with the GitHub API).
+Texts:
+  azure-sdk-for-cpp-azure-storage-common_12.15.0/LICENSE.txt
+Note: Evidence: libarrow.so.2600 in the x86_64 image holds no version string for this library. The version is that of the vcpkg port at the pinned baseline.
+Note: LICENSE.txt has CRLF line endings. Its text is the same as in section 144, where the line endings were converted to LF.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- azure-sdk-for-cpp-azure-storage-common_12.15.0/LICENSE.txt: identical to azure-sdk-for-cpp-9ada70c530db9dc08c2b15c9c9886641b7a06504/LICENSE.txt in section 144 (SHA-256 9906940f61b1f0b533fa7d99baf55178b2808fbe113ea51dfbfad8572ccd5f2b) -----
+
+==============================================================================
+Library: Azure SDK for C++: azure-storage-blobs (in pyarrow 26.0.1)
+Version: 12.19.1
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (symbols in namespace Azure::Storage::Blobs).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: MIT (LICENSE.txt)
+Source archive: azure-sdk-for-cpp-azure-storage-blobs_12.19.1.tar.gz
+  URL: https://github.com/Azure/azure-sdk-for-cpp/archive/azure-storage-blobs_12.19.1.tar.gz
+  SHA-256: 2f7af311f5c21b3eaf797d3184b50ac741652e534b3b3d0346a4bb88427c6d06
+  Verified: SHA-512 equals the pin in the vcpkg port azure-storage-blobs-cpp at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag azure-storage-blobs_12.19.1 (checked with the GitHub API).
+Texts:
+  azure-sdk-for-cpp-azure-storage-blobs_12.19.1/LICENSE.txt
+Note: Evidence for the version: libarrow.so.2600 in the x86_64 image holds the string 12.19.1. The vcpkg port at the pinned baseline is 12.19.1.
+Note: LICENSE.txt has CRLF line endings. Its text is the same as in section 144, where the line endings were converted to LF.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- azure-sdk-for-cpp-azure-storage-blobs_12.19.1/LICENSE.txt: identical to azure-sdk-for-cpp-9ada70c530db9dc08c2b15c9c9886641b7a06504/LICENSE.txt in section 144 (SHA-256 9906940f61b1f0b533fa7d99baf55178b2808fbe113ea51dfbfad8572ccd5f2b) -----
+
+==============================================================================
+Library: Azure SDK for C++: azure-storage-files-datalake (in pyarrow 26.0.1)
+Version: 12.17.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (symbols in namespace Azure::Storage::Files::DataLake).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: MIT (LICENSE.txt)
+Source archive: azure-sdk-for-cpp-azure-storage-files-datalake_12.17.0.tar.gz
+  URL: https://github.com/Azure/azure-sdk-for-cpp/archive/azure-storage-files-datalake_12.17.0.tar.gz
+  SHA-256: 5acf2ee69dbe78db3306ea39b29ae3121924d999999c9387e9ebe1208d7a5bce
+  Verified: SHA-512 equals the pin in the vcpkg port azure-storage-files-datalake-cpp at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag azure-storage-files-datalake_12.17.0 (checked with the GitHub API).
+Texts:
+  azure-sdk-for-cpp-azure-storage-files-datalake_12.17.0/LICENSE.txt
+Note: Evidence for the version: libarrow.so.2600 in the x86_64 image holds the string 12.17.0. The vcpkg port at the pinned baseline is 12.17.0.
+Note: LICENSE.txt has CRLF line endings. Its text is the same as in section 144, where the line endings were converted to LF.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- azure-sdk-for-cpp-azure-storage-files-datalake_12.17.0/LICENSE.txt: identical to azure-sdk-for-cpp-9ada70c530db9dc08c2b15c9c9886641b7a06504/LICENSE.txt in section 144 (SHA-256 9906940f61b1f0b533fa7d99baf55178b2808fbe113ea51dfbfad8572ccd5f2b) -----
+
+==============================================================================
+Library: simdjson (in pyarrow 26.0.1)
+Version: 5.0.5
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       Files libarrow.so.2600 and libparquet.so.2600 (symbols in namespace simdjson).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: Apache License 2.0 (LICENSE) or MIT (LICENSE-MIT); code derived from PyTorch: BSD-3-Clause (header of src/internal/isadetection.h); parts under the Boost Software License 1.0
+Source archive: simdjson-5.0.5.tar.gz
+  URL: https://github.com/simdjson/simdjson/archive/v5.0.5.tar.gz
+  SHA-256: 50bb17769e1054ff1bfcd5dbbfcf33544c77f6ebdb31a318436ea0e47f78f571
+  Verified: SHA-512 equals the pin in the vcpkg port simdjson at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v5.0.5 (checked with the GitHub API).
+Texts:
+  simdjson-5.0.5/LICENSE
+  simdjson-5.0.5/LICENSE-MIT
+  simdjson-5.0.5/src/internal/isadetection.h, lines 1 to 44
+Note: Evidence: the two files in the x86_64 image hold no version string for this library. The version is that of the vcpkg port at the pinned baseline.
+Note: include/simdjson/internal/instruction_set.h starts with the same 44 lines.
+Note: The vcpkg port declares the licence (Apache-2.0 OR MIT) AND BSL-1.0 AND BSD-3-Clause. The Boost Software License 1.0 does not ask for its notice in machine-executable object code, so its text is not included.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- simdjson-5.0.5/LICENSE -----
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   APPENDIX: How to apply the Apache License to your work.
+
+      To apply the Apache License to your work, attach the following
+      boilerplate notice, with the fields enclosed by brackets "{}"
+      replaced with your own identifying information. (Don't include
+      the brackets!)  The text should be enclosed in the appropriate
+      comment syntax for the file format. We also recommend that a
+      file or class name and description of purpose be included on the
+      same "printed page" as the copyright notice for easier
+      identification within third-party archives.
+
+   Copyright 2018-2025 The simdjson authors
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+----- simdjson-5.0.5/LICENSE-MIT -----
+Copyright 2018-2025 The simdjson authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+----- simdjson-5.0.5/src/internal/isadetection.h, lines 1 to 44 -----
+/* From
+https://github.com/endorno/pytorch/blob/master/torch/lib/TH/generic/simd/simd.h
+Highly modified.
+
+Copyright (c) 2016-     Facebook, Inc            (Adam Paszke)
+Copyright (c) 2014-     Facebook, Inc            (Soumith Chintala)
+Copyright (c) 2011-2014 Idiap Research Institute (Ronan Collobert)
+Copyright (c) 2012-2014 Deepmind Technologies    (Koray Kavukcuoglu)
+Copyright (c) 2011-2012 NEC Laboratories America (Koray Kavukcuoglu)
+Copyright (c) 2011-2013 NYU                      (Clement Farabet)
+Copyright (c) 2006-2010 NEC Laboratories America (Ronan Collobert, Leon Bottou,
+Iain Melvin, Jason Weston) Copyright (c) 2006      Idiap Research Institute
+(Samy Bengio) Copyright (c) 2001-2004 Idiap Research Institute (Ronan Collobert,
+Samy Bengio, Johnny Mariethoz)
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+3. Neither the names of Facebook, Deepmind Technologies, NYU, NEC Laboratories
+America and IDIAP Research Institute nor the names of its contributors may be
+   used to endorse or promote products derived from this software without
+   specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+*/
+
+==============================================================================
+Library: uriparser (in pyarrow 26.0.1)
+Version: 1.0.2
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (symbol uriParseSingleUriA).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: BSD-3-Clause (COPYING.BSD-3-Clause)
+Source archive: uriparser-uriparser-1.0.2.tar.gz
+  URL: https://github.com/uriparser/uriparser/archive/uriparser-1.0.2.tar.gz
+  SHA-256: 2dadd117a27919db41b84dff1ec7e3347fae8e09cfbb868505f2ff44287b57bf
+  Verified: SHA-512 equals the pin in the vcpkg port uriparser at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag uriparser-1.0.2 (checked with the GitHub API).
+Texts:
+  uriparser-uriparser-1.0.2/COPYING.BSD-3-Clause
+Note: Evidence: libarrow.so.2600 in the x86_64 image holds no version string for this library. The version is that of the vcpkg port at the pinned baseline.
+Note: The archive also has COPYING.LGPL-2.1 and COPYING.Apache-2.0. Its README.md says they cover the test suite and the fuzzing code, which are not part of the library.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- uriparser-uriparser-1.0.2/COPYING.BSD-3-Clause -----
+uriparser - RFC 3986 URI parsing library
+
+Copyright (C) 2007, Weijia Song <songweijia@gmail.com>
+Copyright (C) 2007, Sebastian Pipping <sebastian@pipping.org>
+All rights reserved.
+
+Redistribution and use in source  and binary forms, with or without
+modification, are permitted provided  that the following conditions
+are met:
+
+    1. Redistributions  of  source  code   must  retain  the  above
+       copyright notice, this list  of conditions and the following
+       disclaimer.
+
+    2. Redistributions  in binary  form  must  reproduce the  above
+       copyright notice, this list  of conditions and the following
+       disclaimer  in  the  documentation  and/or  other  materials
+       provided with the distribution.
+
+    3. Neither the  name of the  copyright holder nor the  names of
+       its contributors may be used  to endorse or promote products
+       derived from  this software  without specific  prior written
+       permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND  ANY EXPRESS OR IMPLIED WARRANTIES,  INCLUDING, BUT NOT
+LIMITED TO,  THE IMPLIED WARRANTIES OF  MERCHANTABILITY AND FITNESS
+FOR  A  PARTICULAR  PURPOSE  ARE  DISCLAIMED.  IN  NO  EVENT  SHALL
+THE  COPYRIGHT HOLDER  OR CONTRIBUTORS  BE LIABLE  FOR ANY  DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL,  EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO,  PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA,  OR PROFITS; OR BUSINESS INTERRUPTION)
+HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT,
+STRICT  LIABILITY,  OR  TORT (INCLUDING  NEGLIGENCE  OR  OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED
+OF THE POSSIBILITY OF SUCH DAMAGE.
+
+==============================================================================
+Library: bzip2 (libbz2, in pyarrow 26.0.1)
+Version: 1.0.8
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (the bzip2 version string 1.0.8, 13-Jul-2019).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: bzip2 licence, BSD-style (LICENSE; SPDX bzip2-1.0.6)
+Source archive: bzip2-1.0.8.tar.gz
+  URL: https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
+  SHA-256: ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269
+  Verified: SHA-512 equals the pin in the vcpkg port bzip2 at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47, which downloads this file from sourceware.org.
+Texts:
+  bzip2-1.0.8/LICENSE
+Note: Evidence for the version: libarrow.so.2600 in the x86_64 image holds the string 1.0.8, 13-Jul-2019. The vcpkg port at the pinned baseline is 1.0.8.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- bzip2-1.0.8/LICENSE -----
+
+--------------------------------------------------------------------------
+
+This program, "bzip2", the associated library "libbzip2", and all
+documentation, are copyright (C) 1996-2019 Julian R Seward.  All
+rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions
+are met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. The origin of this software must not be misrepresented; you must 
+   not claim that you wrote the original software.  If you use this 
+   software in a product, an acknowledgment in the product 
+   documentation would be appreciated but is not required.
+
+3. Altered source versions must be plainly marked as such, and must
+   not be misrepresented as being the original software.
+
+4. The name of the author may not be used to endorse or promote 
+   products derived from this software without specific prior written 
+   permission.
+
+THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS
+OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Julian Seward, jseward@acm.org
+bzip2/libbzip2 version 1.0.8 of 13 July 2019
+
+--------------------------------------------------------------------------
+
+==============================================================================
+Library: xsimd (in pyarrow 26.0.1)
+Version: 14.3.0
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       File libarrow.so.2600 (symbols in namespace xsimd; xsimd is a header-only library).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: BSD-3-Clause (LICENSE)
+Source archive: xsimd-14.3.0.tar.gz
+  URL: https://github.com/xtensor-stack/xsimd/archive/14.3.0.tar.gz
+  SHA-256: b3d50e7a73fbf4642ceef30131c93414901d69eee41c2a5302db650b03e2c792
+  Verified: SHA-512 equals the pin in the vcpkg port xsimd at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag 14.3.0 (checked with the GitHub API).
+Texts:
+  xsimd-14.3.0/LICENSE
+Note: Evidence: libarrow.so.2600 in the x86_64 image holds no version string for this library. The version is that of the vcpkg port at the pinned baseline.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- xsimd-14.3.0/LICENSE -----
+Copyright (c) 2016, Johan Mabille, Sylvain Corlay, Wolf Vollprecht and Martin Renou
+Copyright (c) 2016, QuantStack
+Copyright (c) 2018, Serge Guelton
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+* Neither the name of the copyright holder nor the names of its
+  contributors may be used to endorse or promote products derived from
+  this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+==============================================================================
+Library: utf8_range (in pyarrow 26.0.1)
+Version: 7.36.2 (vcpkg port utf8-range; protobuf tag v36.2, third_party/utf8_range)
+Where: ray-runtime-x86_64:ray2.58-vllm0.31.0-2 and ray-runtime-gb10:ray2.58-vllm0.31.0-2: Python package pyarrow 26.0.1 (/usr/local/lib/python3.12/site-packages in the x86_64 image, dist-packages in the gb10 image)
+       Files libarrow.so.2600, libarrow_flight.so.2600 and libarrow_substrait.so.2600 (symbols utf8_range_IsValid and utf8_range_ValidPrefix).
+       Compiled into the pyarrow wheel (Arrow's vcpkg-based wheel build, ci/vcpkg/vcpkg.json and vcpkg baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47 in .env at tag apache-arrow-26.0.1).
+Licence: MIT licence (LICENSE)
+Source archive: protobuf-36.2.tar.gz
+  URL: https://github.com/protocolbuffers/protobuf/archive/v36.2.tar.gz
+  SHA-256: 7e7eaf580ec77f1a392ff1ab1013c13d3b04a6716f002f697f67f3c1113f0530
+  Verified: SHA-512 equals the pin in the vcpkg port utf8-range at baseline 61d7eaeb094a6acbc23d9c2e54de9208175fda47. The Git commit id in the tar header equals the commit of tag v36.2 (checked with the GitHub API).
+Texts:
+  protobuf-36.2/third_party/utf8_range/LICENSE
+Note: Evidence: the three files in the x86_64 image hold no version string for this library. The version is that of the vcpkg port at the pinned baseline.
+Note: The vcpkg port builds third_party/utf8_range of the protobuf source. Its port file maps the version 7.36.2 to the tag v36.2.
+Note: The gb10 image has the aarch64 wheel of the same Arrow tag and vcpkg baseline; its binaries were not scanned.
+==============================================================================
+
+----- protobuf-36.2/third_party/utf8_range/LICENSE: identical to grpc@3252a89f10d8/third_party/utf8_range/LICENSE in section 58 (SHA-256 02de69b64fc36d9e938f418e52723e42f0b2b226d58a9cb3c8dcbdf7059f5074) -----
