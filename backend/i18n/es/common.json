@@ -4617,7 +4617,7 @@
         "read": "Lectura",
         "write": "Escritura",
         "destructive": "Destructiva",
-        "unknown": "Sin clasificar (siempre pregunta)"
+        "unknown": "Sin clasificar (pregunta)"
       },
       "status": {
         "new": {
@@ -4840,7 +4840,7 @@
       "place_app": "Aplicación",
       "place_desk": "Escritorio",
       "target_argument": "Argumento",
-      "place_help": "Lugar: el argumento (un puntero JSON como /path) que indica dónde actúa una llamada y de qué tipo de lugar se trata. Una autorización de trabajo cubre las llamadas de una herramienta solo dentro de los lugares que nombra; una herramienta sin lugar siempre pregunta con una autorización así."
+      "place_help": "Lugar: el argumento (un puntero JSON como /path) que indica dónde actúa una llamada y de qué tipo de lugar se trata. Una autorización de trabajo cubre las llamadas de una herramienta solo dentro de los lugares que nombra. Una autorización así no cubre una herramienta sin lugar."
     },
     "versions": {
       "version": "Versión",
@@ -5030,7 +5030,7 @@
       "category": "Categoría",
       "enabled": "Activa",
       "off": "Desactivada",
-      "allow_help": "Deja que una herramienta de lectura o escritura se ejecute sin la pregunta del modo de herramientas. Una herramienta destructiva o sin clasificar sigue preguntando.",
+      "allow_help": "Deja que una herramienta de lectura o escritura se ejecute sin la pregunta del modo de herramientas. Una herramienta destructiva o sin clasificar sigue preguntando fuera de Bypass.",
       "allow_open_world_note": "Para una herramienta que sale de su organización, como la búsqueda web, «Permitir» significa que se ejecuta sin preguntar, también en el modo «Preguntar». Lo que envía sale entonces de su organización sin pregunta.",
       "allow_every_tool": "Un permiso nombra las herramientas a las que se aplica: el patrón empieza con al menos 3 caracteres antes de cualquier * (web_search, mcp.github.*).",
       "allow_every_server": "Un permiso para herramientas MCP nombra el servidor antes de cualquier * (mcp.github.*, no mcp.*).",
@@ -5043,7 +5043,7 @@
     },
     "classes": {
       "title": "Clases de herramientas",
-      "description": "Lo que hacen las herramientas — leer, escribir o destruir — para que los modos de herramientas actúen en consecuencia. Una herramienta que ninguna regla clasifica queda sin clasificar y siempre pregunta.",
+      "description": "Lo que hacen las herramientas (leer, escribir o destruir), para que los modos de herramientas actúen en consecuencia. Una herramienta que nadie clasifica queda sin clasificar: fuera de Bypass pregunta antes de ejecutarse, y «Solo lectura» no la ofrece.",
       "add": "Añadir clase",
       "create_title": "Nueva clase de herramienta",
       "edit_title": "Editar clase de herramienta",
@@ -5053,7 +5053,7 @@
       "annotations": "Según su servidor MCP",
       "help_read": "Solo lee: funciona en todos los modos salvo Desactivado.",
       "help_write": "Cambia algo: funciona en Auto, pregunta en Preguntar.",
-      "help_destructive": "Borra o no se puede deshacer: siempre pregunta.",
+      "help_destructive": "Borra o no se puede deshacer: fuera de Bypass pregunta antes de ejecutarse, y «Solo lectura» no la ofrece.",
       "help_annotations": "Confiar en las anotaciones del servidor MCP de estas herramientas.",
       "open_world": "Llega al exterior",
       "open_world_help": "Si la herramienta llega más allá de la organización. Se registra y se muestra.",
@@ -5066,7 +5066,7 @@
       "edit_default_note": "Al guardar, pasa a ser su regla. Entonces se aplica antes que el contrato del agente.",
       "agent": "Agente",
       "sdk_title": "Herramientas que proponen los SDK",
-      "sdk_description": "Lo que los SDK proponen para sus propias herramientas. En esta versión no se puede aceptar ninguna, porque una herramienta de una app o de un servidor MCP local puede llevar el mismo nombre. Una herramienta propuesta sigue sin clasificar y pregunta antes de ejecutarse.",
+      "sdk_description": "Lo que los SDK proponen para sus propias herramientas. En esta versión no se puede aceptar ninguna, porque una herramienta de una app o de un servidor MCP local puede llevar el mismo nombre. Una herramienta propuesta sigue sin clasificar: fuera de Bypass pregunta antes de ejecutarse, y «Solo lectura» no la ofrece.",
       "sdk_empty": "Ninguna aplicación ha propuesto herramientas de SDK.",
       "sdk_tool": "Herramienta",
       "sdk_declared_class": "Clase propuesta",
@@ -5082,7 +5082,7 @@
       "sdk_variants_disagree": "Apps en desacuerdo",
       "sdk_variants_disagree_help": "Los manifiestos de esta versión de la app proponen clases o alcances distintos para esta herramienta. Se muestra el más estricto.",
       "sdk_not_acceptable": "Sigue sin clasificar",
-      "sdk_not_acceptable_help": "En esta versión no se puede aceptar ninguna herramienta de SDK. Una herramienta de una app o de un servidor MCP local puede llevar el mismo nombre, y la clase también se le aplicaría. La herramienta pregunta antes de ejecutarse."
+      "sdk_not_acceptable_help": "En esta versión no se puede aceptar ninguna herramienta de SDK. Una herramienta de una app o de un servidor MCP local puede llevar el mismo nombre, y la clase también se le aplicaría. Fuera de Bypass, la herramienta pregunta antes de ejecutarse, y «Solo lectura» no la ofrece."
     },
     "decisions": {
       "title": "Decisiones",
