@@ -7,7 +7,9 @@ that install Pillow replace the two files with Brotli 1.2.1, built from its upst
 `swap_pillow_brotli.py` does the swap:
 
 - It checks the archive against its pinned SHA-256.
-- It builds the two libraries with the same names and links, and swaps them in.
+- It builds the two libraries with the same names and links, and swaps them in. On arm64 the new decoder also
+  links the dynamic loader, `ld-linux-aarch64.so.1`. The image's compiler adds a stack guard, and on arm64 the C
+  library keeps that guard in the loader.
 - It updates Pillow's RECORD and checks that Pillow still reads a WOFF2 font through the new decoder.
 - It writes what it replaced to `/usr/share/faden/swaps/pillow-brotli.json`.
 - It copies Brotli's licence (MIT) to `/usr/share/licenses/brotli/LICENSE`.

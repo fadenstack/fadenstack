@@ -174,6 +174,22 @@ def test_the_shape_check_wants_the_same_links_and_symbols() -> None:
             swap.check_shape(_shape(), _shape(**changed), "dec")
 
 
+def test_the_shape_check_takes_the_loader_only_for_the_stack_guard_on_aarch64() -> None:
+    arm = {"machine": "AArch64"}
+    guarded = ["__stack_chk_fail", "__stack_chk_guard", "free", "malloc"]
+    with_loader = ["libbrotlicommon-53534446.so.1.2.0", "libm.so.6", "libc.so.6", "ld-linux-aarch64.so.1"]
+    swap.check_shape(_shape(**arm), _shape(**arm, NEEDED=with_loader, imports=guarded), "dec")
+    for changes in (
+        {**arm, "NEEDED": with_loader, "imports": ["free", "malloc"]},  # no guard: nothing explains the loader
+        {"NEEDED": with_loader, "imports": guarded},  # another machine
+        {**arm, "NEEDED": [*with_loader, "libz.so.1"], "imports": guarded},  # one more entry
+        {**arm, "NEEDED": ["libc.so.6", "ld-linux-aarch64.so.1"], "imports": guarded},  # one entry missing
+    ):
+        before = _shape(**arm) if changes.get("machine") else _shape()
+        with pytest.raises(SystemExit, match="NEEDED"):
+            swap.check_shape(before, _shape(**changes), "dec")
+
+
 def test_the_record_gets_the_new_hash_and_size(tmp_path: Path) -> None:
     info = tmp_path / "pillow-13.0.0.dist-info"
     info.mkdir()
