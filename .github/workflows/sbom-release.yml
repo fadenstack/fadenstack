@@ -112,8 +112,8 @@ jobs:
             # image index and finds no such image in the GB10 one.
             for image in gb10:linux/arm64 x86_64:linux/amd64; do
               flavor="${image%%:*}"
-              "$SYFT" "registry:ghcr.io/fadenstack/ray-runtime-$flavor:$VERSION" --platform "${image#*:}" \
-                --select-catalogers "+sbom-cataloger" -o "spdx-json=sbom/ray-runtime-$flavor-$VERSION.spdx.json"
+              "$SYFT" "registry:ghcr.io/fadenstack/ray-runtime-$flavor:$VERSION" --select-catalogers "+sbom-cataloger" \
+                --platform "${image#*:}" -o "spdx-json=sbom/ray-runtime-$flavor-$VERSION.spdx.json"
             done
           fi
           if [ "$KIND" = cli ] || [ "$KIND" = agent ]; then
