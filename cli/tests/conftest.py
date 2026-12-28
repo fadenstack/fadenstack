@@ -22,6 +22,7 @@ this fixture and therefore wins.
 
 from __future__ import annotations
 
+import secrets
 import subprocess
 
 import pytest
@@ -30,9 +31,35 @@ from faden_cli.commands import tls as tls_cmd
 from faden_cli.commands.dev import dev_up
 from faden_cli.core import backend_tool, backup, key_check, runtime_images, sealing
 
+#: The commands that stop, remove or start containers (`docker compose <it>`, `docker <it>`).
+_CHANGES_CONTAINERS = frozenset(
+    {"up", "down", "stop", "rm", "restart", "kill", "start", "create", "run", "pause", "unpause"},
+)
+
+
+def _changes_docker(args: list[str] | tuple[str, ...]) -> bool:
+    """Whether a docker command changes containers, or removes volumes, images or networks."""
+    if list(args[1:2]) == ["compose"]:
+        return bool(_CHANGES_CONTAINERS & set(args[2:]))
+    if list(args[1:2]) and args[1] in ("container", "volume", "image", "network", "system"):
+        return bool((_CHANGES_CONTAINERS | {"prune"}) & set(args[2:3]))
+    return bool((_CHANGES_CONTAINERS | {"rmi"}) & set(args[1:2]))
+
 
 @pytest.fixture(autouse=True)
-def never_touch_real_processes(monkeypatch: pytest.MonkeyPatch) -> None:
+def never_touch_real_processes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path_factory: pytest.TempPathFactory,
+) -> None:
+    # The compose file names its project (`name: fadenstack`), the project of an install on the same host.
+    # With Docker there, a test's compose commands reached that install: an upgrade's clean-up of
+    # switched-off modules (compose.stop_inactive_modules) listed, stopped and removed its module containers.
+    # Each test gets a project of its own, which no container belongs to (compose takes -p, then
+    # COMPOSE_PROJECT_NAME, then the file's name:).
+    monkeypatch.setenv("COMPOSE_PROJECT_NAME", f"faden-test-{secrets.token_hex(6)}")
+    # faden.yaml, and the update check's cache beside it: the test's own, never the account's. A test that
+    # sets FADEN_CONFIG itself does so after this.
+    monkeypatch.setenv("FADEN_CONFIG", str(tmp_path_factory.mktemp("faden-config") / "faden.yaml"))
+
     # The CLI's events in the audit trail go through `docker exec faden-backend`: answered here, never sent.
     monkeypatch.setattr(backend_tool, "run_backend_tool", lambda *_a, **_k: {"ok": True})
     # Sealing chats goes through `docker exec faden-gateway`: answered here too.
@@ -96,6 +123,13 @@ def never_touch_real_processes(monkeypatch: pytest.MonkeyPatch) -> None:
             "pull" in args[1:2]
         ):
             pytest.fail(f"a test reached a real `docker pull`: {args!r}")
+        # Nor anything that stops, removes or starts a container, or removes a volume, an image or a network:
+        # the compose project is the test's own, but a container name the compose file fixes (faden-mcp, ...)
+        # is the install's.
+        if isinstance(args, (list, tuple)) and isinstance(first, str) and "docker" in first.lower() and (
+            _changes_docker(args)
+        ):
+            pytest.fail(f"a test reached a real Docker command that changes containers: {args!r}")
         return real_run(args, *rest, **kwargs)
 
     monkeypatch.setattr(dev_up.subprocess, "run", guarded_run)
