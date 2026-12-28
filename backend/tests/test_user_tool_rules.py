@@ -153,7 +153,7 @@ async def test_a_persons_rule_whose_commit_failed_is_on_file_as_failed(
     client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, person: User,
 ) -> None:
     """F11, as for the admins' rules: after a failed commit the rule is read back, and the trail says what holds."""
-    failing_commits(fastapi_app)
+    failing_commits(fastapi_app, error=OSError("connection reset by peer"))  # the answer is lost
     kept = await client.post(URL, json={"tool_pattern": "web_*", "action": "deny"})
     assert kept.status_code == status.HTTP_201_CREATED, "the commit's answer was lost; the rule holds"
 

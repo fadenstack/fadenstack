@@ -326,6 +326,16 @@ def failing_commits(
     fastapi_app.state.llm_graph_trace_session_factory = failing
 
 
+#: Commit errors that lose the database's answer: the commit may have landed or may still land.
+LOST_ANSWERS = [
+    pytest.param(OSError("connection reset by peer"), id="socket"),
+    pytest.param(
+        OperationalError("COMMIT", {}, ConnectionError("connection lost"), connection_invalidated=True),
+        id="connection-dropped",
+    ),
+]
+
+
 async def _undo_web_search(session: AsyncSession) -> None:
     """The database did not take the change: the new rule is gone."""
     await session.execute(text("DELETE FROM llm_gateway_tool_rule WHERE tool_pattern = 'web_search'"))
@@ -352,10 +362,7 @@ async def test_a_change_whose_commit_failed_is_on_file_as_failed(
     ]
 
 
-@pytest.mark.parametrize("lost", [
-    OSError("connection reset by peer"),
-    OperationalError("COMMIT", {}, ConnectionError("connection lost"), connection_invalidated=True),
-], ids=["socket", "connection-dropped"])
+@pytest.mark.parametrize("lost", LOST_ANSWERS)
 async def test_a_change_whose_commit_answer_was_lost_is_on_file_as_unconfirmed(
     lost: Exception, client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, admin: User,
 ) -> None:
@@ -369,12 +376,13 @@ async def test_a_change_whose_commit_answer_was_lost_is_on_file_as_unconfirmed(
     ]
 
 
+@pytest.mark.parametrize("lost", LOST_ANSWERS)
 async def test_a_change_that_holds_though_its_commit_answer_was_lost_stands(
-    client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, admin: User,
+    lost: Exception, client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, admin: User,
 ) -> None:
-    """F11: the commit raised, yet the change is in the database: its entry stands, nothing says it failed."""
+    """F11: the commit's answer was lost, yet the change is in the database: its entry stands alone."""
     made = (await client.post("/api/admin/governance/tool-rules", json=DENY)).json()
-    failing_commits(fastapi_app)
+    failing_commits(fastapi_app, error=lost)
     r = await client.post("/api/admin/governance/tool-rules", json={**DENY, "tool_pattern": "web_search"})
     assert r.status_code == status.HTTP_201_CREATED, r.text
     r = await client.delete(f"/api/admin/governance/tool-rules/{made['id']}")
