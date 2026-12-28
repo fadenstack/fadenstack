@@ -4,6 +4,7 @@
     "clusters": [
       {
         "accelerator": "NVIDIA GB10",
+        "beside_server": null,
         "environment_id": "<id:1>",
         "gpu_bytes": 130663055360,
         "gpu_count": 2,

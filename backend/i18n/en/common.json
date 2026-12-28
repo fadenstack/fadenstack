@@ -4163,7 +4163,8 @@
       "help": "Weights first; the rest holds conversations. Leave room if other models share the card.",
       "help_bytes": "Up to {{size}} of each {{total}} card: weights first, the rest holds conversations.",
       "help_mac": "Up to {{size}} of the {{total}} the Mac offers: weights first, the rest holds conversations.",
-      "default": "Not set: {{pct}}% is used."
+      "default": "Not set: {{pct}}% is used.",
+      "default_server": "Not set: {{pct}}% is used, the room left beside the server."
     },
     "kv8": {
       "label": "8-bit context cache",
@@ -4308,6 +4309,9 @@
     "copies_label": "Copies",
     "copies_help_one": "The cluster has room for {{count}} copy at this size.",
     "copies_help_other": "The cluster has room for {{count}} copies at this size. More copies serve more people at once.",
+    "copies_help_server_one": "Beside the server, there is room for {{count}} copy, with {{pct}}% of the accelerator's memory.",
+    "copies_help_server_other": "Beside the server, there is room for up to {{count}} copies. At the number set here, each gets {{pct}}% of the accelerator's memory.",
+    "copies_help_server_full": "Beside the server, less than {{pct}}% of the accelerator's memory is free. Stop a model on the server's machine or lower its share first.",
     "name_label": "Deployment name",
     "name_help": "Lowercase letters, digits and dashes. Shown in lists and logs.",
     "name_invalid": "Use lowercase letters, digits and dashes, starting with a letter or digit.",

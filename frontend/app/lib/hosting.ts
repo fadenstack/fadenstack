@@ -7,7 +7,7 @@
  */
 import i18n from "i18next";
 
-import type { Fit, MarketCluster } from "~/api/marketplace";
+import type { BesideServer, Fit, MarketCluster } from "~/api/marketplace";
 import type { Model } from "~/api/llm";
 import { CLUSTER_SHAPE_KEYS, formatBytes as formatGb, type EngineConfig } from "~/lib/engine";
 
@@ -177,6 +177,34 @@ export function gpuChoices(fit: Fit | null | undefined, cluster: MarketCluster |
     if (size >= smallest && size <= count) choices.push({ value: size, maxCopies: Math.floor(count / size) });
   }
   return choices;
+}
+
+/**
+ * The share of each accelerator's memory the server gives a model sized to
+ * whole accelerators that sets no share, beside the server
+ * (``machine_caps.fill_default_share``): the room left, shared among the
+ * copies and their accelerators, rounded down to whole percent, at most the
+ * engine's default. A copy of one accelerator then asks Ray for just that
+ * share of it. null where the server fills nothing in: not beside the server,
+ * a share as the size, or less room per accelerator than the least share.
+ */
+export function shareBesideServer(
+  beside: BesideServer | null | undefined,
+  gpusPerCopy: number,
+  copies: number,
+): number | null {
+  if (!beside || gpusPerCopy < 1 || !Number.isInteger(gpusPerCopy) || copies < 1) return null;
+  const perAccelerator = beside.room / (copies * gpusPerCopy);
+  const share = Math.min(beside.default_share, Math.floor(perAccelerator * 100 + 1e-6) / 100);
+  return share >= beside.min_share ? share : null;
+}
+
+/** How many copies of one whole accelerator each get at least the least share beside the server. */
+export function copiesBesideServer(beside: BesideServer): number {
+  let copies = Math.max(0, Math.floor(beside.room / beside.min_share + 1e-6));
+  // The same rounding as the share itself, so the most copies offered each still get one.
+  while (copies > 0 && shareBesideServer(beside, 1, copies) === null) copies -= 1;
+  return copies;
 }
 
 /** The size the fit check planned, or the smallest there is. */

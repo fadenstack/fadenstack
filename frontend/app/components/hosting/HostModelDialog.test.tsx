@@ -495,3 +495,96 @@ describe("HostModelDialog on Ray", () => {
     expect(detail.mock.calls.every((c) => c[3] === undefined)).toBe(true);
   });
 });
+
+describe("HostModelDialog beside the server", () => {
+  // A one-box: the cluster's only machine runs the server, and the models there leave room.
+  function oneBox(room: number): MarketCluster {
+    return {
+      ...SMALL,
+      environment_id: "33333333-3333-3333-3333-333333333333",
+      name: "one-box",
+      beside_server: { machine: "n-1", room, default_share: 0.8, min_share: 0.1 },
+    };
+  }
+  function detailOn(cluster: MarketCluster): MarketDetail {
+    return {
+      ...DETAIL,
+      clusters: [cluster],
+      cluster_id: cluster.environment_id,
+      fits: { [cluster.environment_id]: fit({ gpus_per_copy: 1, copies: 1, copies_now: 1, shareable: false }) },
+      suggested: { config: { max_model_len: 32768 }, reasons: {} },
+    };
+  }
+
+  it("says what a whole-card copy gets beside the server, in both steps, and leaves the share to the server", async () => {
+    const box = oneBox(0.15);
+    vi.spyOn(marketplaceApi, "clusters").mockResolvedValue([box]);
+    vi.spyOn(marketplaceApi, "detail").mockResolvedValue(detailOn(box));
+    const host = vi.spyOn(marketplaceApi, "host").mockResolvedValue({
+      deployment_id: "dep-7", model_id: "m-1", download: "kept", download_error: null,
+    });
+    vi.spyOn(inferenceApi, "reconcileDeployment").mockResolvedValue({} as InferenceDeployment);
+    renderDialog({ repoId: "Qwen/Qwen3-8B" });
+
+    expect(
+      await screen.findByText("Beside the server, there is room for 1 copy, with 15% of the accelerator's memory."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/room for 1 copy at this size/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("host-next"));
+    expect(await screen.findByText("Not set: 15% is used, the room left beside the server.")).toBeInTheDocument();
+    expect(screen.queryByText("Not set: 80% is used.")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId("host-next"));
+    await userEvent.click(screen.getByTestId("host-submit"));
+    await waitFor(() => expect(host).toHaveBeenCalled());
+    const sent = host.mock.calls[0][0];
+    expect(sent.gpus_per_copy).toBe(1);
+    expect(sent.engine_config.gpu_memory_utilization).toBeUndefined(); // the server writes the room left
+  });
+
+  it("counts up to the copies the room holds, and gives each its part at the number set", async () => {
+    const box = oneBox(0.25);
+    vi.spyOn(marketplaceApi, "clusters").mockResolvedValue([box]);
+    vi.spyOn(marketplaceApi, "detail").mockResolvedValue(detailOn(box));
+    renderDialog({ repoId: "Qwen/Qwen3-8B" });
+
+    expect(
+      await screen.findByText(
+        "Beside the server, there is room for up to 2 copies. At the number set here, each gets 25% of the accelerator's memory.",
+      ),
+    ).toBeInTheDocument();
+    const copies = screen.getByTestId("host-copies");
+    await userEvent.clear(copies);
+    await userEvent.type(copies, "2");
+    expect(
+      await screen.findByText(
+        "Beside the server, there is room for up to 2 copies. At the number set here, each gets 12% of the accelerator's memory.",
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("host-next"));
+    expect(await screen.findByText("Not set: 12% is used, the room left beside the server.")).toBeInTheDocument();
+  });
+
+  it("says so when the models beside the server leave less than the least share", async () => {
+    const box = oneBox(0.05);
+    vi.spyOn(marketplaceApi, "clusters").mockResolvedValue([box]);
+    vi.spyOn(marketplaceApi, "detail").mockResolvedValue(detailOn(box));
+    renderDialog({ repoId: "Qwen/Qwen3-8B" });
+
+    expect(
+      await screen.findByText(
+        "Beside the server, less than 10% of the accelerator's memory is free. Stop a model on the server's machine or lower its share first.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps the cluster's own words where no machine beside the server has a cap", async () => {
+    vi.spyOn(marketplaceApi, "clusters").mockResolvedValue([SMALL]);
+    vi.spyOn(marketplaceApi, "detail").mockResolvedValue(detailOn(SMALL));
+    renderDialog({ repoId: "Qwen/Qwen3-8B" });
+
+    expect(await screen.findByText("The cluster has room for 1 copy at this size.")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("host-next"));
+    expect(await screen.findByText("Not set: 80% is used.")).toBeInTheDocument();
+  });
+});
