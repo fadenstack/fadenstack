@@ -4774,7 +4774,7 @@
       "local_mcp_disable": "不允许",
       "local_mcp_allow": "允许",
       "local_mcp_disable_help": "SDK 不连接本地 MCP 服务器，开发者模式下的用户除外。",
-      "local_mcp_allow_help": "SDK 可以连接用户电脑上的 MCP 服务器。它们的工具未分类，因此总会先询问。",
+      "local_mcp_allow_help": "SDK 可以连接用户电脑上的 MCP 服务器。它们的工具未分类：除“绕过”模式外，它们在运行前都会先询问，且“只读”模式不提供它们。",
       "local_mcp_advanced": "高级",
       "local_mcp_plain_http": "允许在本地网络中使用未加密的 HTTP",
       "local_mcp_plain_http_help": "关闭：应用通过 https 或在用户自己的电脑上访问其 MCP 服务器。开启：也可以通过未加密的 HTTP 访问本地网络中的地址。网络中的任何人都能读取和更改发往此类服务器以及来自它的内容；切勿用于机密信息。开发者模式不会改变这一点。",

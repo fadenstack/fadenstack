@@ -4772,7 +4772,7 @@
       "local_mcp_disable": "Not allowed",
       "local_mcp_allow": "Allowed",
       "local_mcp_disable_help": "The SDK attaches no local MCP servers, except for users in developer mode.",
-      "local_mcp_allow_help": "The SDK may attach MCP servers on the user's machine. Their tools are unclassified, so they always ask first.",
+      "local_mcp_allow_help": "The SDK may attach MCP servers on the user's machine. Their tools are unclassified: outside Bypass they ask before they run, and Read only does not offer them.",
       "local_mcp_advanced": "Advanced",
       "local_mcp_plain_http": "Allow plain http on the local network",
       "local_mcp_plain_http_help": "Off: the application reaches a person's MCP servers over https, or on their own computer. On: also over plain http, to addresses on the local network. Anyone on the network can read and change what goes to and from such a server; never use it with secrets. Developer mode does not change this.",
