@@ -9,7 +9,10 @@ Runtime-Helfer. Diese Lizenz ändert nichts an den Bedingungen der unten aufgef�
 werden Softwarestücklisten (SBOMs) im Format CycloneDX 1.6 für seine Artefakte veröffentlicht; sie listen die darin
 gefundenen Pakete auf. In den SBOMs der Server-Images fehlen native Bibliotheken, die manche Python-Pakete mitbringen,
 zum Beispiel Pillow und cryptography. Die SBOMs der Programme `faden`, des Wheels und des Quellarchivs sind
-unvollständig (siehe SECURITY.md). Für die GPU-Runtime-Images gibt es noch keine. Eine SBOM ist ein Verzeichnis, keine
+unvollständig (siehe SECURITY.md). Für die GPU-Runtime-Images mit dem Tag `ray2.58-vllm0.31.0-2` gibt es SBOMs im Format
+SPDX 2.3 in [einem eigenen
+GitHub-Release](https://github.com/fadenstack/fadenstack/releases/tag/runtime-ray2.58-vllm0.31.0-2). Sie listen die in
+den Images gefundenen Pakete auf. Für ältere Runtime-Tags gibt es keine SBOMs. Eine SBOM ist ein Verzeichnis, keine
 Einräumung von Rechten: Maßgeblich sind die Lizenzdateien und -hinweise in jedem Image.
 
 In den SBOMs der Server-Images fehlen auch die Rust-Crates, die in Python-Pakete hineinkompiliert sind, zum Beispiel

@@ -8,8 +8,10 @@ services, the `faden` command-line tool, the node agent and the runtime helper. 
 terms of the components below. Each release publishes CycloneDX 1.6 software bills of materials (SBOMs) for its
 artifacts; they list the packages found in them. The server images' SBOMs leave out native libraries that some Python
 packages bundle, for example Pillow and cryptography. The SBOMs of the `faden` programs, the wheel and the source
-archive are incomplete (see SECURITY.md). The GPU runtime images have none yet. An SBOM is an inventory, not a grant of
-rights: the licence files and notices inside each image are what count.
+archive are incomplete (see SECURITY.md). The GPU runtime images of tag `ray2.58-vllm0.31.0-2` have SPDX 2.3 SBOMs on
+[their own GitHub release](https://github.com/fadenstack/fadenstack/releases/tag/runtime-ray2.58-vllm0.31.0-2). They
+list the packages found in the images. Older runtime tags have no SBOM. An SBOM is an inventory, not a grant of rights:
+the licence files and notices inside each image are what count.
 
 The server images' SBOMs also leave out the Rust crates compiled into Python packages, for example pydantic-core,
 cryptography, tokenizers and hf-xet. Some of these packages carry their own SBOMs in `.dist-info/sboms/`, which the
