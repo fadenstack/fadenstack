@@ -21,6 +21,8 @@ NOW = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
 
 @pytest.mark.parametrize("pattern", [
     "read_page", "mcp.github.*", "mcp_github__*", "*", "a:b-c.d_e", "*_read_*", "x" * 128, "*a*b*c*",
+    # Plugin tools: <plugin>__<tool>, with hyphens (Desktop's plugins).
+    "own-planner__add_task", "notebook__create_note", "own-planner__*",
 ])
 def test_valid_patterns_pass(pattern: str) -> None:
     assert check_pattern(pattern) == pattern

@@ -24,6 +24,7 @@ from faden_backend.services import password_reset_links
 from faden_backend.services.extensions import mail_available
 from faden_backend.settings import settings
 from faden_backend.web.api import about
+from faden_backend.web.api.users import tool_rules
 
 router = APIRouter()
 
@@ -129,6 +130,7 @@ users_router.routes[:] = [
     for route in users_router.routes
     if not (getattr(route, "path", "") == "/{id}" and getattr(route, "methods", set()) & {"PATCH", "DELETE"})
 ]
+router.include_router(tool_rules.router)
 router.include_router(users_router, prefix="/users", tags=["users"])
 router.include_router(api_users.get_auth_router(auth_jwt), prefix="/auth/jwt", tags=["auth"])
 router.include_router(api_users.get_auth_router(auth_cookie), prefix="/auth/cookie", tags=["auth"])

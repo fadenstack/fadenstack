@@ -23,7 +23,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
@@ -35,7 +35,7 @@ from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services import tool_defaults
 from faden_backend.services.agents import sdk_tools
-from faden_backend.services.tool_patterns import check_pattern
+from faden_backend.services.tool_patterns import check_pattern, only_stars
 from faden_backend.settings import settings
 from faden_backend.web.api.admin.dependencies import require_superuser
 from faden_backend.web.api.rbac import require_permission
@@ -68,33 +68,42 @@ async def _audit(
 
 
 class ToolRuleIn(BaseModel):
-    """A tool rule, as an admin writes it."""
+    """A tool rule, as an admin writes it: deny, "Ask first", or allow.
+
+    The gateway decides with it (``tool_classes.permit``, ``governance.ToolRuleCheck``): a matching deny
+    wins, then "Ask first", whatever the priority. An ``allow`` lets a read or write tool run without the
+    tool mode's question, the open-world question below Auto included; it never shows a tool the mode hides,
+    never lifts the question for a destructive or unknown tool outside a Bypass grant, and never an agent
+    author's.
+    """
 
     tenant_id: str = Field(default="default", max_length=128)
     name: str = Field(min_length=1, max_length=256)
-    #: A glob over tool names: ``mcp_github__*``, ``knowledge_search``, ``*``.
+    #: A glob over tool names: ``mcp.github.*``, ``own-planner__add_task`` (``services/tool_patterns.py``).
     tool_pattern: str = Field(min_length=1, max_length=256)
-    #: No ``allow``: a matching deny or "Ask first" wins over it, so it would change nothing. Rules made
-    #: with it before are still listed, as ``no_effect``.
-    action: Literal["deny", "approval_required"]
-    #: What the user is told.
+    action: Literal["deny", "approval_required", "allow"]
+    #: What the user is told (the gateway adds which rule it is).
     message: str = Field(min_length=1, max_length=2000)
     category: str = Field(default="tool_rule", max_length=64)
     #: Orders rules of the same action (the first gives the message); a matching deny wins over
     #: "Ask first", whatever the priority.
     priority: int = Field(default=100, ge=0, le=100_000)
     enabled: bool = True
+    #: The rule holds for this agent only; ``None``: for every agent and plain chats.
+    agent_id: str | None = Field(default=None, min_length=1, max_length=128)
 
-    @field_validator("action", mode="before")
+    @field_validator("tool_pattern")
     @classmethod
-    def _no_allow(cls, action: object) -> object:
-        if action == "allow":
-            msg = (
-                'An allow rule would change nothing: a deny or "Ask first" that matches wins over it. '
-                "To let a tool run without asking, classify it for the tool modes."
-            )
+    def _pattern(cls, value: str) -> str:
+        return check_pattern(value)
+
+    @model_validator(mode="after")
+    def _named_allow(self) -> ToolRuleIn:
+        """An ``allow`` names its tools: one for every tool would lift every read and write question."""
+        if self.action == "allow" and only_stars(self.tool_pattern):
+            msg = "An allow rule names the tools it is for; one for every tool (*) is refused."
             raise ValueError(msg)
-        return action
+        return self
 
 
 def _gateway(request: Request) -> Any:
@@ -108,7 +117,8 @@ def _gateway(request: Request) -> Any:
 
 
 _RULE_COLUMNS = (
-    "id, tenant_id, name, tool_pattern, action, message, category, priority, enabled, created_at, updated_at"
+    "id, tenant_id, name, tool_pattern, action, message, category, priority, enabled, agent_id, "
+    "disabled_reason, created_by, updated_by, created_at, updated_at"
 )
 
 
@@ -121,20 +131,32 @@ def _rule(row: Any) -> dict[str, Any]:
 
 
 def _tool_rule(row: Any) -> dict[str, Any]:
-    out = _rule(row)
-    #: An allow rule made before they were refused: it changes nothing.
-    out["no_effect"] = out["action"] == "allow"
-    return out
+    """A rule as the console gets it; ``disabled_reason`` ``legacy_allow``: an allow the upgrade put off."""
+    return _rule(row)
+
+
+async def _admin_rule(db: Any, rule_id: uuid.UUID) -> dict[str, Any] | None:
+    """An admin's rule by id; ``None`` for no rule or a person's own (not the admin API's to change)."""
+    row = (await db.execute(
+        text(
+            f"SELECT {_RULE_COLUMNS} FROM llm_gateway_tool_rule "  # noqa: S608 - fixed column list
+            "WHERE id = :id AND scope = 'tenant'",
+        ),
+        {"id": rule_id},
+    )).one_or_none()
+    return _tool_rule(row) if row is not None else None
 
 
 @router.get("/tool-rules", name="governance_tool_rules")
-async def list_tool_rules(request: Request, _admin: Admin, tenant_id: str = "default") -> dict[str, Any]:
-    """The tenant's rules, by priority; an old ``allow`` rule is marked ``no_effect``."""
+async def list_tool_rules(
+    request: Request, _admin: ToolsReader, tenant_id: str = "default",
+) -> dict[str, Any]:
+    """The tenant's admin rules, by priority. People's own rules are theirs, and not listed here."""
     async with _gateway(request)() as db:
         rows = await db.execute(
             text(
                 f"SELECT {_RULE_COLUMNS} FROM llm_gateway_tool_rule "  # noqa: S608 - fixed column list
-                "WHERE tenant_id = :tenant_id ORDER BY priority, created_at",
+                "WHERE tenant_id = :tenant_id AND scope = 'tenant' ORDER BY priority, created_at",
             ),
             {"tenant_id": tenant_id},
         )
@@ -142,53 +164,72 @@ async def list_tool_rules(request: Request, _admin: Admin, tenant_id: str = "def
 
 
 @router.post("/tool-rules", name="governance_tool_rule_create", status_code=status.HTTP_201_CREATED)
-async def create_tool_rule(body: ToolRuleIn, request: Request, _admin: Admin) -> dict[str, Any]:
-    """Add a rule."""
+async def create_tool_rule(
+    body: ToolRuleIn, request: Request, admin: ToolsWriter, session: Backend,
+) -> dict[str, Any]:
+    """Add a rule; audited."""
     async with _gateway(request)() as db:
         row = (await db.execute(
             text(
                 "INSERT INTO llm_gateway_tool_rule "  # noqa: S608 - a fixed column list
-                "(id, tenant_id, name, tool_pattern, action, message, category, priority, enabled, "
-                "created_at, updated_at) VALUES (:id, :tenant_id, :name, :tool_pattern, :action, :message, "
-                f":category, :priority, :enabled, NOW(), NOW()) RETURNING {_RULE_COLUMNS}",
+                "(id, tenant_id, name, tool_pattern, action, message, category, priority, enabled, agent_id, "
+                "scope, created_by, updated_by, created_at, updated_at) VALUES (:id, :tenant_id, :name, "
+                ":tool_pattern, :action, :message, :category, :priority, :enabled, :agent_id, 'tenant', "
+                f":actor, :actor, NOW(), NOW()) RETURNING {_RULE_COLUMNS}",
             ),
-            {"id": uuid.uuid4(), **body.model_dump()},
+            {"id": uuid.uuid4(), **body.model_dump(), "actor": str(admin.id)},
         )).one()
         await db.commit()
-        return _tool_rule(row)
+        made = _tool_rule(row)
+    await _audit(session, admin, "governance.tool_rule.create", target=("tool_rule", made["id"]),
+                 tenant_id=body.tenant_id, old=None, new=made)
+    return made
 
 
 @router.put("/tool-rules/{rule_id}", name="governance_tool_rule_update")
 async def update_tool_rule(
-    rule_id: uuid.UUID, body: ToolRuleIn, request: Request, _admin: Admin,
+    rule_id: uuid.UUID, body: ToolRuleIn, request: Request, admin: ToolsWriter, session: Backend,
 ) -> dict[str, Any]:
-    """Change a rule."""
+    """Change a rule; audited. Switching one on clears why the system had switched it off."""
     async with _gateway(request)() as db:
+        old = await _admin_rule(db, rule_id)
+        if old is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such rule.")
         row = (await db.execute(
             text(
                 "UPDATE llm_gateway_tool_rule SET tenant_id = :tenant_id, name = :name, "  # noqa: S608
                 "tool_pattern = :tool_pattern, action = :action, message = :message, category = :category, "
-                "priority = :priority, enabled = :enabled, updated_at = NOW() "
-                f"WHERE id = :id RETURNING {_RULE_COLUMNS}",
+                "priority = :priority, enabled = :enabled, agent_id = :agent_id, updated_by = :actor, "
+                "disabled_reason = CASE WHEN CAST(:enabled AS BOOLEAN) THEN NULL ELSE disabled_reason END, "
+                "updated_at = NOW() "
+                f"WHERE id = :id AND scope = 'tenant' RETURNING {_RULE_COLUMNS}",
             ),
-            {"id": rule_id, **body.model_dump()},
-        )).one_or_none()
-        if row is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such rule.")
+            {"id": rule_id, **body.model_dump(), "actor": str(admin.id)},
+        )).one()
         await db.commit()
-        return _tool_rule(row)
+        new = _tool_rule(row)
+    await _audit(session, admin, "governance.tool_rule.update", target=("tool_rule", str(rule_id)),
+                 tenant_id=body.tenant_id, old=old, new=new)
+    return new
 
 
 @router.delete(
     "/tool-rules/{rule_id}", name="governance_tool_rule_delete", status_code=status.HTTP_204_NO_CONTENT,
 )
-async def delete_tool_rule(rule_id: uuid.UUID, request: Request, _admin: Admin) -> None:
-    """Remove a rule."""
+async def delete_tool_rule(
+    rule_id: uuid.UUID, request: Request, admin: ToolsWriter, session: Backend,
+) -> None:
+    """Remove a rule; audited."""
     async with _gateway(request)() as db:
-        gone = await db.execute(text("DELETE FROM llm_gateway_tool_rule WHERE id = :id"), {"id": rule_id})
-        if not gone.rowcount:  # type: ignore[attr-defined]
+        old = await _admin_rule(db, rule_id)
+        if old is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such rule.")
+        await db.execute(
+            text("DELETE FROM llm_gateway_tool_rule WHERE id = :id AND scope = 'tenant'"), {"id": rule_id},
+        )
         await db.commit()
+    await _audit(session, admin, "governance.tool_rule.delete", target=("tool_rule", str(rule_id)),
+                 tenant_id=old["tenant_id"], old=old, new=None)
 
 
 class ToolClassIn(BaseModel):
