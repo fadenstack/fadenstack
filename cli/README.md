@@ -116,7 +116,7 @@ faden deploy /opt/faden --local-node --local-node-host ubuntu@10.0.0.12
 faden up                          # start all services
 faden up --build faden-gateway     # rebuild a single service
 faden down                        # stop all services
-faden down --volumes              # stop + remove volumes
+faden down --volumes              # stop + delete the data volumes (asks first)
 faden status                      # service table
 faden logs -f                     # tail all logs
 faden logs -f faden-backend    # tail one service

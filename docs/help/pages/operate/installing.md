@@ -450,8 +450,16 @@ Keep the model directory selected by the installer: `--pii-model-dir` must point
 `faden down` stops and removes the containers and keeps the data volumes, so `faden up` brings everything back.
 
 !!! warning
-    `faden down --volumes` also deletes the data volumes: the database, every chat, the model store. It cannot be
-    undone. Take a backup first and copy it off the server.
+    `faden down --volumes` also deletes the data volumes, among them the database, every chat, the logs and the
+    model store. It cannot be undone. Folders set with `FADEN_DATA_DIR` stay. Take a backup first with
+    `faden backup --include-volumes` and copy it off the server. Models are not in a backup.
+
+    `faden down --all` deletes them too. It also removes every `ghcr.io/fadenstack/` image on the server, so an
+    image built there has to be built again. On Linux it stops the node agent's system service (`faden-agent`)
+    and removes the service and its settings. An agent started another way can keep running: stop it as
+    [Remove a machine](machines.md#remove-a-machine) describes.
+
+    Both ask before they delete anything. Unless you answer yes, nothing changes. `-y` deletes without asking.
 
 ## When it does not work
 
