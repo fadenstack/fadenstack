@@ -19,7 +19,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette import status
 
-from faden_backend.db.models.containers import AuditEvent
+from faden_backend.db.models.containers import AuditEvent, AuditResult
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services.agents import sdk_tools
 
@@ -54,6 +54,7 @@ AGENT = "agent-1"
 UPDATE_PLAN = {"name": "update_plan", "class": "read", "open_world": False, "schema_sha256": "a" * 64}
 ROUTES = (
     ("GET", "/api/admin/governance/tool-classes", None),
+    ("POST", "/api/admin/governance/tool-classes/defaults", None),
     ("POST", "/api/admin/governance/tool-classes", {"tool_pattern": "read_page", "tool_class": "read"}),
     ("PUT", f"/api/admin/governance/tool-classes/{uuid.uuid4()}", {"tool_pattern": "x", "tool_class": "read"}),
     ("DELETE", f"/api/admin/governance/tool-classes/{uuid.uuid4()}", None),
@@ -124,6 +125,13 @@ async def _audit(db: AsyncSession, target_id: str) -> list[tuple[str, dict]]:
     return [(action, json.loads(meta)) for action, meta in rows]
 
 
+async def _seed(client: AsyncClient) -> bool:
+    """What the console does as it opens the tool classes: give the tenant core's defaults, once."""
+    r = await client.post("/api/admin/governance/tool-classes/defaults")
+    assert r.status_code == status.HTTP_200_OK, r.text
+    return bool(r.json()["seeded"])
+
+
 @pytest.mark.parametrize(("method", "path", "body"), ROUTES, ids=[f"{m} {p.split('/')[-1]}" for m, p, _ in ROUTES])
 async def test_every_route_is_for_admins_only(  # noqa: PLR0917 - fixtures and parameters
     client: AsyncClient, gateway_db: AsyncSession, member: User, method: str, path: str, body: dict | None,
@@ -160,7 +168,13 @@ async def test_a_class_rule_change_is_audited_with_old_and_new(
 async def test_opening_tool_classes_seeds_the_defaults_once(
     client: AsyncClient, gateway_db: AsyncSession, admin: User,
 ) -> None:
-    """A tenant not given core's defaults gets them, audited; a deleted one does not come back."""
+    """A tenant not given core's defaults gets them, audited; a deleted one does not come back.
+
+    Reading writes nothing (ASVS 5.0 V3.5.3): the console's POST seeds, and the request check covers it.
+    """
+    assert (await client.get("/api/admin/governance/tool-classes")).json()["data"] == []
+    assert await _audit(gateway_db, "default") == []
+    assert await _seed(client) is True
     listed = (await client.get("/api/admin/governance/tool-classes")).json()["data"]
     assert sorted((r["tool_pattern"], r["tool_class"], r["open_world"], r["origin"]) for r in listed) == [
         ("find_tool", "read", False, "default"), ("load_skill", "read", False, "default"),
@@ -170,6 +184,7 @@ async def test_opening_tool_classes_seeds_the_defaults_once(
     assert [a for a, _ in await _audit(gateway_db, "default")] == ["governance.tool_defaults.seed"]
     find_tool = next(r for r in listed if r["tool_pattern"] == "find_tool")
     await client.delete(f"/api/admin/governance/tool-classes/{find_tool['id']}")
+    assert await _seed(client) is False
     again = (await client.get("/api/admin/governance/tool-classes")).json()["data"]
     assert "find_tool" not in {r["tool_pattern"] for r in again}
     assert [a for a, _ in await _audit(gateway_db, "default")] == ["governance.tool_defaults.seed"]
@@ -185,6 +200,11 @@ async def test_a_changed_default_becomes_the_admins_rule(
     listed = (await client.get("/api/admin/governance/tool-classes")).json()["data"]
     assert [(r["tool_pattern"], r["origin"]) for r in listed] == [("find_tool", "default")]
 
+    noted = await client.put(f"/api/admin/governance/tool-classes/{row_id}", json={
+        "tool_pattern": "find_tool", "tool_class": "read", "open_world": False, "priority": 900, "note": "Ours.",
+    })
+    assert noted.status_code == status.HTTP_200_OK, noted.text
+    assert noted.json()["origin"] == "default", "a note or priority alone keeps it core's, after the contract"
     r = await client.put(f"/api/admin/governance/tool-classes/{row_id}",
                          json={"tool_pattern": "find_tool", "tool_class": "write", "priority": 1000})
     assert r.status_code == status.HTTP_200_OK, r.text
@@ -204,8 +224,9 @@ async def test_a_bad_pattern_is_refused(
 async def test_no_sdk_tool_can_be_accepted_in_this_version(
     client: AsyncClient, gateway_db: AsyncSession, admin: User, name: str,
 ) -> None:
-    """F13: another tool may carry the name; the refusal names the rule, and the proposal stays listed."""
-    listed = (await client.get("/api/admin/governance/tool-classes")).json()["data"]  # seeds the defaults
+    """F13: another tool may carry the name; the refusal names the rule and is audited; the proposal stays."""
+    await _seed(client)
+    listed = (await client.get("/api/admin/governance/tool-classes")).json()["data"]
     web_search = next(r for r in listed if r["tool_pattern"] == "web_search")
     await client.delete(f"/api/admin/governance/tool-classes/{web_search['id']}")  # so web_search is proposed
     await _declare(gateway_db, {"name": name, "class": "read", "open_world": False})
@@ -221,6 +242,10 @@ async def test_no_sdk_tool_can_be_accepted_in_this_version(
     assert "may carry the same name" in r.json()["detail"]
     rows = await gateway_db.execute(text("SELECT count(*) FROM llm_gateway_tool_classification WHERE origin = 'sdk'"))
     assert rows.scalar_one() == 0
+    refused = (await gateway_db.execute(
+        select(AuditEvent.action, AuditEvent.result).where(AuditEvent.target_id == f"{AGENT}:{name}"),
+    )).all()
+    assert [tuple(e) for e in refused] == [("governance.sdk_tool.accept", AuditResult.DENY)]
 
 
 async def test_an_sdk_tool_is_accepted_only_when_declared_and_then_for_its_agent(
@@ -262,10 +287,11 @@ async def test_a_declared_default_is_a_proposal_only_once_deleted(
     proposals = (await client.get("/api/admin/governance/sdk-tools")).json()["data"]
     assert [p["name"] for p in proposals] == ["update_plan"], "not seeded: core's code covers web_search"
 
-    listed = (await client.get("/api/admin/governance/tool-classes")).json()["data"]  # seeds the defaults
+    await _seed(client)
+    listed = (await client.get("/api/admin/governance/tool-classes")).json()["data"]
     web_search = next(r for r in listed if r["tool_pattern"] == "web_search")
     r = await client.put(f"/api/admin/governance/tool-classes/{web_search['id']}",
-                         json={"tool_pattern": "web_search", "tool_class": "read", "open_world": True})
+                         json={"tool_pattern": "web_search", "tool_class": "write", "open_world": True})
     assert r.status_code == status.HTTP_200_OK and r.json()["origin"] == "admin"
     proposals = (await client.get("/api/admin/governance/sdk-tools")).json()["data"]
     assert [p["name"] for p in proposals] == ["update_plan"], "an edited default still covers its name"

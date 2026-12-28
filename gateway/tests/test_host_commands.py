@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from faden_gateway.db.models.gateway import AgentClientEvent, PolicyDecisionRecord, ProviderType, ToolRule
 from faden_gateway.services.gateway import governance as gov
 from faden_gateway.services.gateway import tool_classes as tc
-from tests.test_agent_routes import _Backend, _headers, _profile
+from tests.test_agent_routes import AGENT_ID, _Backend, _headers, _profile
 from tests.test_gateway_pipeline_combined import _seed
 from tests.test_governance import _rule
 
@@ -142,6 +142,30 @@ async def test_current_central_deny_rule_is_used(
     )
     assert result.status_code == 200, result.text
     assert result.json()["decision"] == "deny"
+
+
+@pytest.mark.anyio
+async def test_a_deny_for_one_agent_holds_by_the_agents_id(
+    client: AsyncClient, db_session: AsyncSession, backend: _Backend,
+) -> None:
+    """The gateway matches an agent's rule by the agent's id.
+
+    The backend stores the id whatever the admin typed (slug or id, any case). A rule that kept a slug would
+    match nothing, so the backend refuses to save one.
+    """
+    await configure(db_session, backend)
+    db_session.add(ToolRule(tenant_id="tenant-a", name="by slug", tool_pattern="nc_actions_*", action="deny",
+                            message="Not by slug.", category="tool_rule", agent_id="eplan-assistant"))
+    await db_session.flush()
+    gov.tool_rules.invalidate()
+    by_slug = await client.post("/v1/agents/eplan-assistant/tools/check", headers=_headers(), json=command())
+    assert by_slug.json()["decision"] == "ask"
+    db_session.add(ToolRule(tenant_id="tenant-a", name="by id", tool_pattern="nc_actions_*", action="deny",
+                            message="History is off for this agent.", category="tool_rule", agent_id=AGENT_ID))
+    await db_session.flush()
+    gov.tool_rules.invalidate()
+    by_id = await client.post("/v1/agents/eplan-assistant/tools/check", headers=_headers(), json=command())
+    assert by_id.json()["decision"] == "deny"
 
 
 @pytest.mark.anyio

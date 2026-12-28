@@ -7,7 +7,10 @@ tool name may hold (the manifest's ``TOOL_NAME`` in the gateway's ``agent_manife
 - 1 to :data:`PATTERN_MAX` characters of ``A-Z a-z 0-9 _ . : -`` and ``*``;
 - at most :data:`STARS_MAX` ``*``, never two in a row; no ``?`` and no ``[``, whose sets would match names an
   admin did not mean;
-- an exact name, with no ``*``, where a row stands for one tool (an SDK tool accepted for one agent).
+- an exact name, with no ``*``, where a row stands for one tool (an SDK tool accepted for one agent);
+- for an ``allow`` rule, at least :data:`ALLOW_PREFIX_MIN` characters before the first ``*``: a pattern that
+  starts with ``*`` (``*``, ``*_*``, ``*e*``) matches nearly every tool name, and its allow would lift nearly
+  every read and write question.
 
 Input is checked at the boundary, against an allow-list of what is valid (ASVS 5.0 V2.2.1). Rows kept before
 are not checked again on read; changing one checks it.
@@ -19,6 +22,8 @@ import re
 
 PATTERN_MAX = 128
 STARS_MAX = 4
+#: The characters an ``allow`` rule's pattern starts with before any ``*``, at least: it names its tools.
+ALLOW_PREFIX_MIN = 3
 _ALLOWED = re.compile(r"[A-Za-z0-9_.:*-]+")
 
 
@@ -42,6 +47,16 @@ def check_pattern(value: str, *, exact: bool = False) -> str:
     return value
 
 
-def only_stars(value: str) -> bool:
-    """Whether *value* matches every tool name (``*``, ``**`` is refused anyway)."""
-    return set(value) == {"*"}
+def check_allow_pattern(value: str) -> str:
+    """*value* when an ``allow`` rule may use it: :data:`ALLOW_PREFIX_MIN` characters or more before a ``*``.
+
+    ``web_search``, ``mcp.github.*`` and ``own-planner__*`` pass; ``*``, ``*_*``, ``*search`` and ``we*``
+    do not.
+    """
+    if len(value.split("*", 1)[0]) < ALLOW_PREFIX_MIN:
+        msg = (
+            f"An allow rule names the tools it is for: its pattern starts with at least {ALLOW_PREFIX_MIN} "
+            "characters before any * (web_search, mcp.github.*)."
+        )
+        raise ValueError(msg)
+    return value

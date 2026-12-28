@@ -22,6 +22,9 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette import status
 
+from faden_backend.db.dao import audit_dao
+from faden_backend.db.dao.rbac_dao import RbacDAO
+from faden_backend.db.models.agents import Agent
 from faden_backend.db.models.containers import AuditEvent
 from faden_backend.db.models.users import User, current_active_user
 
@@ -172,12 +175,112 @@ async def test_a_bad_pattern_is_refused(
     assert await _actions(gateway_db) == []
 
 
-async def test_a_rule_for_one_agent_keeps_its_agent(
+async def _agent(db: AsyncSession, slug: str = "office", tenant: str = "default") -> Agent:
+    agent = Agent(id=uuid.uuid4(), tenant_id=tenant, slug=slug, name=slug.title())
+    db.add(agent)
+    await db.flush()
+    return agent
+
+
+@pytest.mark.parametrize("named_by", ["slug", "id", "upper-case id"])
+async def test_a_rule_for_one_agent_keeps_the_agents_id(
+    client: AsyncClient, gateway_db: AsyncSession, admin: User, named_by: str,
+) -> None:
+    """The gateway matches an agent's rule by the agent's id in lower case (``Rule.applies``).
+
+    A slug or an upper-case id is turned into it on save, so a deny saved by slug holds.
+    """
+    office = await _agent(gateway_db)
+    ref = {"slug": "office", "id": str(office.id), "upper-case id": str(office.id).upper()}[named_by]
+    r = await client.post("/api/admin/governance/tool-rules", json={**DENY, "agent_id": ref})
+    assert r.status_code == status.HTTP_201_CREATED, r.text
+    assert r.json()["agent_id"] == str(office.id)
+    stored = (await gateway_db.execute(text("SELECT agent_id FROM llm_gateway_tool_rule"))).scalar_one()
+    assert stored == str(office.id) == str(office.id).lower()
+    changed = await client.put(f"/api/admin/governance/tool-rules/{r.json()['id']}", json={**DENY, "agent_id": "office"})
+    assert changed.json()["agent_id"] == str(office.id)
+
+
+async def test_a_rule_for_an_agent_the_tenant_has_not_is_refused(
     client: AsyncClient, gateway_db: AsyncSession, admin: User,
 ) -> None:
-    r = await client.post("/api/admin/governance/tool-rules", json={**DENY, "action": "allow", "agent_id": "office"})
+    """A rule bound to no real agent would match nothing: its deny would protect nothing."""
+    await _agent(gateway_db, "office", tenant="other-tenant")
+    for ref in ("desktop", "office", str(uuid.uuid4())):
+        r = await client.post("/api/admin/governance/tool-rules", json={**DENY, "agent_id": ref})
+        assert r.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, r.text
+        assert "No agent by that slug or ID" in r.text
+    assert await _actions(gateway_db) == []
+
+
+@pytest.mark.parametrize("pattern", ["*_*", "*e*", "*search", "we*"])
+async def test_an_allow_for_nearly_every_tool_is_refused(
+    client: AsyncClient, gateway_db: AsyncSession, admin: User, pattern: str,
+) -> None:
+    r = await client.post("/api/admin/governance/tool-rules", json={**DENY, "tool_pattern": pattern, "action": "allow"})
+    assert r.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, r.text
+    assert "names the tools" in r.text
+    assert await _actions(gateway_db) == []
+
+
+def commits_of(fastapi_app: FastAPI) -> list[str]:
+    """Each commit on the gateway's database from now on (its session closed without one rolls back)."""
+    committed: list[str] = []
+    factory = fastapi_app.state.llm_graph_trace_session_factory
+
+    def counting() -> AsyncSession:
+        session = factory()
+        commit = session.commit
+
+        async def counted() -> None:
+            committed.append("commit")
+            await commit()
+
+        session.commit = counted  # type: ignore[method-assign]
+        return session
+
+    fastapi_app.state.llm_graph_trace_session_factory = counting
+    return committed
+
+
+async def test_no_rule_change_goes_live_without_its_audit_entry(
+    client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, admin: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F11: the entry is written first; when it cannot be, the change is never committed."""
+    made = (await client.post("/api/admin/governance/tool-rules", json=DENY)).json()
+    committed = commits_of(fastapi_app)
+
+    async def broken(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("audit trail down")
+
+    monkeypatch.setattr(audit_dao.AuditDAO, "log", broken)
+    with pytest.raises(RuntimeError):
+        await client.post("/api/admin/governance/tool-rules", json={**DENY, "tool_pattern": "web_search"})
+    with pytest.raises(RuntimeError):
+        await client.put(f"/api/admin/governance/tool-rules/{made['id']}", json={**DENY, "action": "allow"})
+    with pytest.raises(RuntimeError):
+        await client.delete(f"/api/admin/governance/tool-rules/{made['id']}")
+    assert committed == []
+
+
+async def test_a_role_with_the_permission_stays_in_this_servers_tenant(
+    client: AsyncClient, gateway_db: AsyncSession, member: User, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F2: whoever holds ``governance.tools`` without being a superuser cannot reach another tenant's rules."""
+
+    async def holds(_self: RbacDAO, _user_id: uuid.UUID, resource: str, _action: str) -> bool:
+        return resource == "governance.tools"
+
+    monkeypatch.setattr(RbacDAO, "has_permission", holds)
+    r = await client.get("/api/admin/governance/tool-rules", params={"tenant_id": "other-tenant"})
+    assert r.status_code == status.HTTP_403_FORBIDDEN, r.text
+    r = await client.post("/api/admin/governance/tool-rules", json={**DENY, "tenant_id": "other-tenant"})
+    assert r.status_code == status.HTTP_403_FORBIDDEN, r.text
+    r = await client.get("/api/admin/governance/tool-classes", params={"tenant_id": "other-tenant"})
+    assert r.status_code == status.HTTP_403_FORBIDDEN, r.text
+    r = await client.post("/api/admin/governance/tool-rules", json=DENY)
     assert r.status_code == status.HTTP_201_CREATED, r.text
-    assert r.json()["agent_id"] == "office"
 
 
 async def test_a_rule_change_is_audited_with_old_and_new(

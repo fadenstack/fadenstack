@@ -14,7 +14,7 @@ import pytest
 
 from faden_backend.services import tool_defaults
 from faden_backend.services.agents import sdk_tools
-from faden_backend.services.tool_patterns import STARS_MAX, check_pattern, only_stars
+from faden_backend.services.tool_patterns import STARS_MAX, check_allow_pattern, check_pattern
 
 NOW = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
 
@@ -52,9 +52,16 @@ def test_an_exact_name_has_no_star() -> None:
         check_pattern("update_*", exact=True)
 
 
-def test_only_stars() -> None:
-    assert only_stars("*") is True
-    assert only_stars("mcp.*") is False
+@pytest.mark.parametrize("pattern", ["web_search", "mcp.github.*", "own-planner__*", "own*"])
+def test_an_allow_names_its_tools(pattern: str) -> None:
+    assert check_allow_pattern(pattern) == pattern
+
+
+@pytest.mark.parametrize("pattern", ["*", "*_*", "*-*", "*.*", "*e*", "*search", "we*", "a*b*c"])
+def test_an_allow_for_nearly_every_tool_is_refused(pattern: str) -> None:
+    """A pattern that starts with * matches nearly every tool name: its allow would lift nearly every question."""
+    with pytest.raises(ValueError, match="names the tools"):
+        check_allow_pattern(pattern)
 
 
 def _manifest(agent: str, *tools: dict[str, Any], version: str = "2.1.0", days: int = 1) -> dict[str, Any]:

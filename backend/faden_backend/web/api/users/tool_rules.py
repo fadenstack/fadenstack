@@ -24,10 +24,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
+from faden_backend.db.dao.agents_dao import AgentsDAO
 from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.dependencies import get_db_session
+from faden_backend.db.models.api_tokens import ACCOUNT_TENANT
 from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.users import User, current_active_user
+from faden_backend.services.agents import access
 from faden_backend.services.tool_patterns import check_pattern
 
 router = APIRouter(prefix="/users/me/tool-rules", tags=["users"])
@@ -87,6 +90,24 @@ async def _audit(session: AsyncSession, me: User, action: str, rule_id: str, *, 
     )
 
 
+async def _my_agent(session: AsyncSession, me: User, ref: str | None) -> str | None:
+    """The agent a person's rule holds for, as the gateway compares it: the agent's id, in lower case.
+
+    By its slug or id, in any case; only an agent the person may use. One they may not use, or one that does
+    not exist, is refused alike: a rule bound to it would match nothing (ASVS 5.0 V2.2.1).
+    """
+    if ref is None:
+        return None
+    dao = AgentsDAO(session)
+    agent = await dao.get(ACCOUNT_TENANT, ref.strip())
+    if agent is None or not (await access.decide(dao, agent, me)).allowed:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="No agent you use by that slug or ID. Leave the agent empty for all your agents.",
+        )
+    return str(agent.id)
+
+
 @router.get("", name="my_tool_rules")
 async def list_my_tool_rules(request: Request, me: Me) -> dict[str, Any]:
     """The signed-in person's own rules, newest last."""
@@ -105,8 +126,15 @@ async def list_my_tool_rules(request: Request, me: Me) -> dict[str, Any]:
 async def create_my_tool_rule(
     body: MyToolRuleIn, request: Request, me: Me, session: Backend,
 ) -> dict[str, Any]:
-    """Add a rule of one's own; audited. 409 past :data:`MAX_RULES`."""
+    """Add a rule of one's own; audited before it is committed. 409 past :data:`MAX_RULES`.
+
+    A lock per person, held to the commit, makes two adds at once take turns, so the count holds.
+    """
+    agent_id = await _my_agent(session, me, body.agent_id)
     async with _gateway(request)() as db:
+        await db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"user_tool_rule:{me.id}"},
+        )
         held = (await db.execute(
             text("SELECT count(*) FROM llm_gateway_tool_rule WHERE scope = 'user' AND user_id = :user_id"),
             {"user_id": str(me.id)},
@@ -123,11 +151,15 @@ async def create_my_tool_rule(
                 ":tool_pattern, :tool_pattern, :action, '', 'user_tool_rule', 100, true, 'user', :user_id, "
                 f":agent_id, :user_id, :user_id, NOW(), NOW()) RETURNING {_COLUMNS}",
             ),
-            {"id": uuid.uuid4(), "tenant_id": f"user:{me.id}", "user_id": str(me.id), **body.model_dump()},
+            {
+                "id": uuid.uuid4(), "tenant_id": f"user:{me.id}", "user_id": str(me.id), **body.model_dump(),
+                "agent_id": agent_id,
+            },
         )).one()
-        await db.commit()
         made = _row(row)
-    await _audit(session, me, "governance.user_tool_rule.create", made["id"], old=None, new=made)
+        # The entry first: when it cannot be written, the rule is not committed (F11).
+        await _audit(session, me, "governance.user_tool_rule.create", made["id"], old=None, new=made)
+        await db.commit()
     return made
 
 
@@ -144,5 +176,6 @@ async def delete_my_tool_rule(rule_id: uuid.UUID, request: Request, me: Me, sess
         )).one_or_none()
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such rule.")
+        # The entry first: when it cannot be written, the rule stays (F11).
+        await _audit(session, me, "governance.user_tool_rule.delete", str(rule_id), old=_row(row), new=None)
         await db.commit()
-    await _audit(session, me, "governance.user_tool_rule.delete", str(rule_id), old=_row(row), new=None)

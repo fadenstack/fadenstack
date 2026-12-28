@@ -13,9 +13,11 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette import status
 
+from faden_backend.db.dao import audit_dao
+from faden_backend.db.models.agents import Agent, AgentMember
 from faden_backend.db.models.containers import AuditEvent
 from faden_backend.db.models.users import User, current_active_user
-from tests.test_governance_tool_rules import RULE_TABLE
+from tests.test_governance_tool_rules import RULE_TABLE, commits_of
 
 URL = "/api/users/me/tool-rules"
 
@@ -92,6 +94,58 @@ async def test_a_person_sees_and_removes_only_their_own(
     ]
     assert [a for a, _ in entries] == ["governance.user_tool_rule.create", "governance.user_tool_rule.delete"]
     assert entries[0][1]["user_id"] == str(person.id)
+
+
+async def _agent(db: AsyncSession, slug: str, *, maintainer: User | None = None) -> Agent:
+    agent = Agent(id=uuid.uuid4(), tenant_id="default", slug=slug, name=slug.title())
+    db.add(agent)
+    await db.flush()
+    if maintainer is not None:
+        db.add(AgentMember(agent_id=agent.id, user_id=maintainer.id))
+        await db.flush()
+    return agent
+
+
+async def test_a_persons_rule_for_one_agent_keeps_the_agents_id(
+    client: AsyncClient, gateway_db: AsyncSession, person: User,
+) -> None:
+    """By slug or id; kept as the agent's id in lower case, as the gateway compares it."""
+    office = await _agent(gateway_db, "office", maintainer=person)
+    for ref in ("office", str(office.id).upper()):
+        r = await client.post(URL, json={"tool_pattern": "web_*", "action": "deny", "agent_id": ref})
+        assert r.status_code == status.HTTP_201_CREATED, r.text
+        assert r.json()["agent_id"] == str(office.id)
+
+
+async def test_a_persons_rule_for_an_agent_they_do_not_use_is_refused(
+    client: AsyncClient, gateway_db: AsyncSession, person: User,
+) -> None:
+    """One that does not exist and one they may not use are refused alike."""
+    await _agent(gateway_db, "finance")
+    for ref in ("finance", "nowhere", str(uuid.uuid4())):
+        r = await client.post(URL, json={"tool_pattern": "web_*", "action": "deny", "agent_id": ref})
+        assert r.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, r.text
+        assert "No agent you use" in r.text
+    assert (await gateway_db.execute(text("SELECT count(*) FROM llm_gateway_tool_rule"))).scalar_one() == 0
+
+
+async def test_a_persons_rule_is_not_committed_without_its_audit_entry(
+    client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, person: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F11: the entry first; when it cannot be written, the change is never committed."""
+    mine = (await client.post(URL, json={"tool_pattern": "web_*", "action": "deny"})).json()
+    committed = commits_of(fastapi_app)
+
+    async def broken(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("audit trail down")
+
+    monkeypatch.setattr(audit_dao.AuditDAO, "log", broken)
+    with pytest.raises(RuntimeError):
+        await client.post(URL, json={"tool_pattern": "send_*", "action": "deny"})
+    with pytest.raises(RuntimeError):
+        await client.delete(f"{URL}/{mine['id']}")
+    assert committed == []
 
 
 async def test_an_admins_rule_is_not_a_persons_to_remove(

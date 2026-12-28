@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
+from faden_backend.services.agents import sdk_tools
+
 #: Manifests seen within this long count as current.
 CURRENT_DAYS = 90
 #: Tools held back from requests count this long.
@@ -226,9 +228,13 @@ def _declared_sdk_tools(rows: list[ManifestRow], current: list[ManifestRow], now
 def _brought(current: list[ManifestRow], sdk_own: frozenset[str] = frozenset()) -> dict[str, ToolReview]:
     """Every tool the current apps bring, once: the newest description and schema, the strictest class.
 
-    A tool held back from requests that a current app's SDK declares as its own is left out: it is reviewed
-    with the SDK tools (``sdk_tools.review``), where an admin accepts it per agent, not as an app tool.
+    Once SDK tools can be accepted (``sdk_tools.ACCEPTING``), a tool held back from requests that a current
+    app's SDK declares as its own is left out: it is reviewed with the SDK tools (``sdk_tools.review``), where
+    an admin accepts it per agent. Not in 0.7.5: no SDK tool is accepted, so it stays here, where adding it to
+    the contract is the way to let it run, and any app that declares a name cannot hide a held tool by it.
     """
+    if not sdk_tools.ACCEPTING:
+        sdk_own = frozenset()
     brought: dict[str, ToolReview] = {}
     for row in current:  # newest first
         for tool in row.manifest.get("tools") or []:

@@ -5,8 +5,9 @@ The gateway classifies the SDKs' own tools by the tenant's ``default`` rows in
 (``llm_gateway_tool_defaults_seed``), and by the same defaults in its code until then
 (gateway ``tool_classes.DEFAULTS``). It never writes them itself. The 0.7.5 gateway
 migration seeds the tenants it knows; this seeds any other tenant the first time an admin
-opens its tool classes, so the admin sees each default and can change or delete it.
-A default deleted is not seeded again: the marker keeps the version given.
+opens its tool classes (the console's ``POST .../tool-classes/defaults``), so the admin sees
+each default and can change or delete it. A default deleted is not seeded again: the marker
+keeps the version given, and two seeds at once take turns (a lock per tenant).
 
 Version 1 is the 0.7.5 migration's, row for row (a test compares them).
 """
@@ -56,7 +57,14 @@ def covered(rows: Iterable[str], version: int | None) -> frozenset[str]:
 
 
 async def seed(db: Any, tenant_id: str) -> bool:
-    """Give *tenant_id* the defaults it was not given yet; whether it got any now. Commits on *db*."""
+    """Give *tenant_id* the defaults it was not given yet; whether it got any now. The caller commits.
+
+    A lock per tenant, held to the commit, makes a second seed wait and then find the marker: a default an
+    admin deleted in between is not brought back.
+    """
+    await db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"tool_defaults:{tenant_id}"},
+    )
     given = (await db.execute(text(SEEDED_SQL), {"tenant_id": tenant_id})).scalar_one_or_none()
     if given is not None and given >= VERSION:
         return False
@@ -86,5 +94,4 @@ async def seed(db: Any, tenant_id: str) -> bool:
         ),
         {"tenant_id": tenant_id, "version": VERSION},
     )
-    await db.commit()
     return True
