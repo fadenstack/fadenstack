@@ -50,7 +50,22 @@ describe("SdkToolProposals", () => {
 
   it("accepts a proposed tool for its agent with the proposed class", async () => {
     api.sdkTools.mockResolvedValue([PROPOSED]);
-    api.acceptSdkTool.mockResolvedValue({ ...PROPOSED, status: "accepted" });
+    api.acceptSdkTool.mockResolvedValue({
+      id: "row-1",
+      tenant_id: "default",
+      created_at: null,
+      updated_at: null,
+      tool_pattern: "insert_table",
+      tool_class: "write",
+      open_world: false,
+      note: null,
+      priority: 500,
+      origin: "sdk",
+      agent_id: "office",
+      declared_by: "dotnet 0.3.8",
+      created_by: null,
+      updated_by: null,
+    });
     const onAccepted = vi.fn();
     renderPage(<SdkToolProposals onAccepted={onAccepted} />);
 

@@ -14,6 +14,7 @@ Version 1 is the 0.7.5 migration's, row for row (a test compares them).
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy import text
@@ -28,16 +29,35 @@ DEFAULTS_V1 = (
 )
 VERSION = 1
 PRIORITY = 1000
+#: Each version's defaults: a tenant given version *n* holds them as rows; a later one comes from here.
+DEFAULTS = {1: DEFAULTS_V1}
+
+#: The tenant's rows that hold a default: core's, or one an admin edited (the edit keeps the exact name).
+COVERING_SQL = """
+SELECT tool_pattern FROM llm_gateway_tool_classification
+WHERE tenant_id = :tenant_id AND (origin = 'default' OR (origin = 'admin' AND tool_pattern NOT LIKE '%*%'))
+"""
+SEEDED_SQL = "SELECT version FROM llm_gateway_tool_defaults_seed WHERE tenant_id = :tenant_id"
+
+
+def covered(rows: Iterable[str], version: int | None) -> frozenset[str]:
+    """The SDK tool names the tenant's defaults cover, as the gateway's ``Classifier.default`` decides.
+
+    A default of a version the tenant was given (*version*, its marker) counts while a row holds it: core's
+    ``default`` row, or an admin's rule of that exact name (an edited default). One deleted is not covered,
+    so an SDK's declaration of it shows as a proposal. A default of a later version comes from core until
+    the tenant is given it.
+    """
+    given = version or 0
+    held = set(rows)
+    return frozenset(
+        name for v, defaults in DEFAULTS.items() for name, *_ in defaults if v > given or name in held
+    )
 
 
 async def seed(db: Any, tenant_id: str) -> bool:
     """Give *tenant_id* the defaults it was not given yet; whether it got any now. Commits on *db*."""
-    given = (
-        await db.execute(
-            text("SELECT version FROM llm_gateway_tool_defaults_seed WHERE tenant_id = :tenant_id"),
-            {"tenant_id": tenant_id},
-        )
-    ).scalar_one_or_none()
+    given = (await db.execute(text(SEEDED_SQL), {"tenant_id": tenant_id})).scalar_one_or_none()
     if given is not None and given >= VERSION:
         return False
     for name, tool_class, open_world, note in DEFAULTS_V1:

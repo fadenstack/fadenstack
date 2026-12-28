@@ -120,6 +120,31 @@ def test_the_console_seeds_what_the_gateway_migration_seeds() -> None:
     assert ast.literal_eval(value) == tool_defaults.DEFAULTS_V1
 
 
+_DEFAULT_NAMES = frozenset(name for name, *_ in tool_defaults.DEFAULTS_V1)
+
+
+def test_the_defaults_cover_their_names_until_one_is_deleted() -> None:
+    """Not seeded: core's code covers all five. Seeded: a row covers each, core's or an admin's edit of it."""
+    assert tool_defaults.covered([], None) == _DEFAULT_NAMES
+    assert tool_defaults.covered(_DEFAULT_NAMES, 1) == _DEFAULT_NAMES
+    assert tool_defaults.covered(_DEFAULT_NAMES - {"web_search"}, 1) == _DEFAULT_NAMES - {"web_search"}
+    assert tool_defaults.covered(["update_plan"], 1) == frozenset(), "an SDK tool is never a default"
+
+
+def test_a_declared_default_is_no_proposal_unless_the_admin_deleted_it() -> None:
+    """The SDKs declare all their own tools: the defaults' names are the defaults' to classify."""
+    manifests = [_manifest(
+        "a1", {"name": "web_search", "class": "read", "open_world": True}, {"name": "update_plan", "class": "read"},
+    )]
+    not_seeded = sdk_tools.review(manifests, [], tool_defaults.covered([], None))
+    assert [t.name for t in not_seeded] == ["update_plan"]
+    seeded = sdk_tools.review(manifests, [], tool_defaults.covered(_DEFAULT_NAMES, 1))
+    assert [t.name for t in seeded] == ["update_plan"]
+    deleted = sdk_tools.review(manifests, [], tool_defaults.covered(_DEFAULT_NAMES - {"web_search"}, 1))
+    assert [(t.name, t.status) for t in deleted] == [("update_plan", "proposed"), ("web_search", "proposed")]
+    assert sdk_tools.declared_by_current_app(seeded, "a1", "web_search") is None, "nothing to accept"
+
+
 def test_a_manifest_without_sdk_tools_proposes_nothing() -> None:
     row = _manifest("a1")
     row["manifest"].pop("sdk_tools")

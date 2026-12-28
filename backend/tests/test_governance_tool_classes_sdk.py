@@ -229,6 +229,27 @@ async def test_an_sdk_tool_is_accepted_only_when_declared_and_then_for_its_agent
     assert star.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
 
 
+async def test_a_declared_default_is_a_proposal_only_once_deleted(
+    client: AsyncClient, gateway_db: AsyncSession, admin: User,
+) -> None:
+    """The SDKs declare all their own tools: a default's name proposes nothing while the defaults cover it."""
+    await _declare(gateway_db, {"name": "web_search", "class": "read", "open_world": True}, UPDATE_PLAN)
+    proposals = (await client.get("/api/admin/governance/sdk-tools")).json()["data"]
+    assert [p["name"] for p in proposals] == ["update_plan"], "not seeded: core's code covers web_search"
+
+    listed = (await client.get("/api/admin/governance/tool-classes")).json()["data"]  # seeds the defaults
+    web_search = next(r for r in listed if r["tool_pattern"] == "web_search")
+    r = await client.put(f"/api/admin/governance/tool-classes/{web_search['id']}",
+                         json={"tool_pattern": "web_search", "tool_class": "read", "open_world": True})
+    assert r.status_code == status.HTTP_200_OK and r.json()["origin"] == "admin"
+    proposals = (await client.get("/api/admin/governance/sdk-tools")).json()["data"]
+    assert [p["name"] for p in proposals] == ["update_plan"], "an edited default still covers its name"
+
+    await client.delete(f"/api/admin/governance/tool-classes/{web_search['id']}")
+    proposals = (await client.get("/api/admin/governance/sdk-tools")).json()["data"]
+    assert [(p["name"], p["status"]) for p in proposals] == [("update_plan", "proposed"), ("web_search", "proposed")]
+
+
 async def test_an_accepted_sdk_tool_keeps_its_name(
     client: AsyncClient, gateway_db: AsyncSession, admin: User,
 ) -> None:

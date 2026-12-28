@@ -14,13 +14,14 @@ Per agent and name this says:
   row is not. The accepted row still holds until an admin acts.
 
 Accepted SDK tools no current app declares are listed too (``declared: false``), so an admin can withdraw
-them.
+them. The SDKs declare all their own tools, core's defaults among them: a name the tenant's defaults cover
+(``tool_defaults.covered``) is the defaults' to classify, not a proposal.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal
@@ -81,11 +82,16 @@ def _sdk_label(manifest: Mapping[str, Any]) -> str | None:
     return f"{language} {sdk.get('version') or ''}".strip() if language else None
 
 
-def review(manifests: Sequence[Mapping[str, Any]], accepted: Sequence[Mapping[str, Any]]) -> list[SdkTool]:
+def review(
+    manifests: Sequence[Mapping[str, Any]],
+    accepted: Sequence[Mapping[str, Any]],
+    covered: Collection[str] = frozenset(),
+) -> list[SdkTool]:
     """The SDK tools of a tenant's current manifests (rows of :data:`SDK_MANIFEST_SQL`), against *accepted*.
 
     *accepted*: the tenant's ``origin = 'sdk'`` classification rows (``id``, ``agent_id``, ``tool_pattern``,
-    ``tool_class``, ``open_world``). By agent, then name.
+    ``tool_class``, ``open_world``). *covered*: the names the tenant's defaults classify, left out of the
+    declarations. By agent, then name.
     """
     found: dict[tuple[str, str], SdkTool] = {}
     for row in manifests:
@@ -94,7 +100,7 @@ def review(manifests: Sequence[Mapping[str, Any]], accepted: Sequence[Mapping[st
         app = f"{row['app_name']} {row['app_version']}".strip()
         for declared in manifest.get("sdk_tools") or ():
             name = str(declared.get("name") or "")
-            if not name:
+            if not name or name in covered:
                 continue
             key = (str(row["agent_id"]), name)
             tool = found.setdefault(key, SdkTool(agent_id=key[0], name=name))

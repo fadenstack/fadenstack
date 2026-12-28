@@ -366,7 +366,9 @@ async def _sdk_review(db: Any, tenant_id: str) -> list[sdk_tools.SdkTool]:
         text(sdk_tools.SDK_MANIFEST_SQL), {"tenant_id": tenant_id, "since": since},
     )).mappings().all()
     accepted = (await db.execute(text(_SDK_ACCEPTED_SQL), {"tenant_id": tenant_id})).mappings().all()
-    return sdk_tools.review(manifests, accepted)
+    holding = (await db.execute(text(tool_defaults.COVERING_SQL), {"tenant_id": tenant_id})).scalars().all()
+    seeded = (await db.execute(text(tool_defaults.SEEDED_SQL), {"tenant_id": tenant_id})).scalar_one_or_none()
+    return sdk_tools.review(manifests, accepted, tool_defaults.covered(holding, seeded))
 
 
 @router.get("/sdk-tools", name="governance_sdk_tools")
