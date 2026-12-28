@@ -131,6 +131,8 @@ if [ "$PLATFORM" = macos-arm64 ]; then
   mkdir -p build dist
   "$TOOLS/build/bin/python" third_party_notices.py write "$TOOLS/requirements.txt" \
     build/THIRD-PARTY-NOTICES.txt --pip-licenses "$TOOLS/tools/bin/pip-licenses"
+  # The app that gives the background jobs their name and icon in System Settings (darwin_service.install_app).
+  sh macos/app/build.sh build/agent-app.zip
   "$TOOLS/build/bin/pyinstaller" --clean --noconfirm node_agent.spec
   "$TOOLS/build/bin/python" third_party_notices.py check dist/faden-agent "$TOOLS/requirements.txt"
   mv dist/faden-agent "dist/$ARTIFACT"
@@ -152,6 +154,8 @@ if [ "$PLATFORM" = macos-arm64 ]; then
   # runtime, this is where a missing entitlement shows.
   "dist/$ARTIFACT" --version
   "dist/$ARTIFACT" license >/dev/null
+  "$TOOLS/build/bin/pyi-archive_viewer" --list "dist/$ARTIFACT" | grep -q "agent-app.zip" || {
+    echo "ERROR: dist/$ARTIFACT carries no \"Fadenstack Agent.app\"." >&2; exit 1; }
   echo
   case "$SIGNING" in
     developer-id) echo "Built: $SRC/dist/$ARTIFACT (signed: $FADEN_MAC_CODESIGN_IDENTITY, hardened runtime)" ;;

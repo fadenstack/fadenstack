@@ -31,8 +31,8 @@ PUBLIC_PORTS = "8100:8999"
 DEFAULT_METRICS_PORT = 9468
 #: How long ``activate`` waits for the first status.
 STATUS_WAIT_SECONDS = 15.0
-#: The job's period, in seconds.
-CHECK_INTERVAL = 5
+#: The job's period, in seconds. launchd starts a job at most once every 10 s, so less has no effect.
+CHECK_INTERVAL = 10
 LOG_TAG = "fadenstack-pf"
 LOOP_ADDRESSES = ("127.0.0.1", "::1")
 
@@ -113,10 +113,12 @@ def anchor_text(uid: int, callers: list[str], metrics_port: int) -> str:
     return "\n".join(lines) + "\n"
 
 
-def plist_dict(script: str) -> dict:
+def plist_dict(script: str, *, app: str | None = None, app_id: str | None = None) -> dict:
+    """The check's job. With *app* (the app's program) it starts there and carries the app's name; else as plain sh."""
     return {
         "Label": PF_LABEL,
-        "ProgramArguments": ["/bin/sh", script],
+        **({"AssociatedBundleIdentifiers": [app_id]} if app else {}),
+        "ProgramArguments": [app, "check-packet-filter"] if app else ["/bin/sh", script],
         "RunAtLoad": True,
         "StartInterval": CHECK_INTERVAL,
         "ProcessType": "Standard",

@@ -120,6 +120,17 @@ def _remember_workspace(workspace: Path) -> None:
         warning(f"Could not save the detected workspace to config: {exc}")
 
 
+#: ``faden dev up``'s own compose file beside the shared one: Grafana takes its port itself there, since the
+#: stack starts no grafana-gate (shared/docker-compose.dev-infra.yaml).
+DEV_INFRA_OVERLAY = "docker-compose.dev-infra.yaml"
+
+
+def dev_compose_files(compose_file: Path | str) -> list[str]:
+    """The shared compose file and, beside it, the development stack's overlay when there is one."""
+    overlay = Path(compose_file).parent / DEV_INFRA_OVERLAY
+    return [str(compose_file), *([str(overlay)] if overlay.is_file() else [])]
+
+
 def resolve_shared_compose(workspace: Path) -> Path | None:
     """Locate the shared docker-compose file for a dev workspace."""
     for candidate in (

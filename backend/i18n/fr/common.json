@@ -3809,6 +3809,32 @@
       "host_mode": "Le chiffrement entre les machines exige que Ray tourne dans le conteneur d'exécution de l'agent. {{hosts}} exécute Ray directement sur la machine et ne peut pas l'appliquer. Lancez-y le conteneur d'exécution de l'agent.",
       "switch_off_warning": "Le trafic de Ray entre les machines traversera le réseau sans chiffrement."
     },
+    "head_models": {
+      "title": "Modèles sur la machine principale",
+      "runs": "Exécute des modèles",
+      "coordinates": "Coordination seulement",
+      "restarting": "Redémarrage",
+      "runs_detail": "La machine principale exécute des modèles comme les autres machines. Elle exécute aussi le magasin de contrôle de Ray ainsi que le contrôleur et le proxy de Serve.",
+      "coordinates_detail": "La machine principale exécute le magasin de contrôle de Ray ainsi que le contrôleur et le proxy de Serve. Elle n'offre aucun accélérateur à Ray : les modèles s'exécutent sur les autres machines.",
+      "switch": "Exécuter des modèles sur la machine principale",
+      "help": "Désactivez cette option si la machine principale héberge aussi le serveur Fadenstack. Un modèle y prend de la mémoire dont le serveur a besoin, surtout avec un GPU qui partage la mémoire système.",
+      "off_warning": "Le cluster redémarre sur chaque machine. Ses modèles s'arrêtent et se rechargent, ce qui prend quelques minutes pour un grand modèle. Les modèles de la machine principale ont besoin de place sur les autres machines.",
+      "on_warning": "Le cluster redémarre sur chaque machine. Ses modèles s'arrêtent et se rechargent, ce qui prend quelques minutes pour un grand modèle.",
+      "restart_confirm": "Redémarrer le cluster"
+    },
+    "machine_caps": {
+      "title": "Mémoire pour les modèles à côté du serveur",
+      "detail": "Sur la machine qui exécute aussi le serveur Fadenstack, les modèles de ce cluster ne peuvent occuper ensemble que la part que faden tune y réserve aux modèles. Enregistrer un modèle, augmenter sa part ou ses copies, ou le démarrer est refusé s'il dépassait cette part. Les autres machines ne sont pas vérifiées.",
+      "col_machine": "Machine",
+      "col_server": "Serveur Fadenstack",
+      "server_label": "{{machine}} exécute le serveur Fadenstack",
+      "server_help": "Cochez la machine qui exécute aussi le serveur Fadenstack. Si faden tune n'y réserve aucune part aux modèles, rien n'est vérifié.",
+      "server_found": "Détectée automatiquement",
+      "server_auto": "Tant qu'aucun choix n'est enregistré, la machine que faden deploy --local-node a jointe sur l'hôte du serveur est cochée d'office. Décochez-la et enregistrez pour ne vérifier aucune machine.",
+      "placement_note": "Les copies que Ray répartit librement entre plusieurs machines ne sont comptées pour aucune machine en particulier.",
+      "save": "Enregistrer",
+      "saved": "Enregistré."
+    },
     "model_downloads": {
       "title": "D'où les machines obtiennent les modèles",
       "title_standalone": "D'où le Mac obtient les modèles",

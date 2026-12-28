@@ -21,15 +21,27 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 #: Bytes per element for the dtypes the Hub reports in safetensors metadata.
-#: Packed 4-bit formats (AWQ/GPTQ/NVFP4) store their weights as I32/U8
-#: elements, so counting those elements at their storage width gives the real
-#: size on disk, which is what occupies accelerator memory.
+#: What one element takes. A packed checkpoint is the exception (see ``PACKED_DTYPES``).
 DTYPE_BYTES: dict[str, int] = {
     "F64": 8, "I64": 8, "U64": 8,
     "F32": 4, "I32": 4, "U32": 4,
     "BF16": 2, "F16": 2, "I16": 2, "U16": 2,
     "F8_E4M3": 1, "F8_E5M2": 1, "F8_E8M0": 1, "I8": 1, "U8": 1, "BOOL": 1,
 }
+
+#: Packed formats hold several weights in one element: I32 (AWQ, GPTQ), U32 (MLX), U8 (NVFP4,
+#: MXFP4, bitsandbytes). The Hub counts the weights, not the elements, so each takes its bits.
+#: Half a bit more covers the scales, which the Hub does not count: 15 repositories came out
+#: between 3 % below and 7 % above their files (25 Dec 2026).
+PACKED_DTYPES = frozenset({"I32", "U32", "U8"})
+_SCALE_BITS = 0.5
+#: Formats of 4 bits by definition ("int4" too, unless a config that may hold other widths gave the label).
+_FOUR_BIT = frozenset({"awq", "int4", "nvfp4", "mxfp4"})
+#: "4bit", "8-bit", "Int8", "W8A16" (the weights' bits come first).
+_BITS_IN_NAME = re.compile(
+    r"(?<![0-9])([2-8])-?bit|(?<![a-z])int([2-8])(?![0-9])|(?<![a-z0-9])w([2-8])a[0-9]{1,2}(?![0-9])",
+    re.IGNORECASE,
+)
 
 #: The dtype a model computes in, by safetensors name.
 _DTYPE_NAMES = {"BF16": "bfloat16", "F16": "float16", "F32": "float32", "F8_E4M3": "fp8", "F8_E5M2": "fp8"}
@@ -50,17 +62,71 @@ _PARAMS_IN_NAME = re.compile(r"(?<![0-9.])(\d+(?:\.\d+)?)\s*[bB](?![a-zA-Z])")
 _ACTIVE_IN_NAME = re.compile(r"-A(\d+(?:\.\d+)?)B", re.IGNORECASE)
 
 
-def weights_bytes(safetensors_parameters: dict[str, int] | None) -> int | None:
-    """Bytes the weights take, from the Hub's dtype -> element count breakdown."""
+def weight_bits(name: str, config: dict[str, Any] | None, quantization: str | None = None) -> int | None:
+    """Bits one weight of a quantized checkpoint takes, or ``None`` when nothing says.
+
+    Its config first, then its name, last a format that has one width only. A guess that is too low
+    halves the size and a model "fits" that runs the machine out of memory: where widths differ, the
+    largest counts. The config is someone else's input: only whole numbers from 1 to 8 are taken
+    (ASVS 5.0 V2.2.1).
+    """
+    quant_config = _quantization_config(config)
+    bits = quant_config.get("bits")
+    if _is_bits(bits):
+        return bits
+    # compressed-tensors: each group of layers names its own width.
+    groups = quant_config.get("config_groups")
+    widths = []
+    for group in groups.values() if isinstance(groups, dict) else []:
+        weights = group.get("weights") if isinstance(group, dict) else None
+        width = weights.get("num_bits") if isinstance(weights, dict) else None
+        if width is not None:
+            widths.append(width)
+    if widths:
+        return max(widths) if all(_is_bits(width) for width in widths) else None
+    if quant_config.get("load_in_4bit") is True:
+        return 4
+    if quant_config.get("load_in_8bit") is True:
+        return 8
+    found = _BITS_IN_NAME.finditer(name.rpartition("/")[2])
+    named = [int(next(filter(None, match.groups()))) for match in found]
+    if named:
+        return max(named)
+    method = str(quant_config.get("quant_method") or "").lower()
+    # "pack-quantized" is how W8A16 is stored too: that label alone says nothing about the width.
+    unsaid = quantization == "int4" and method in {"compressed-tensors", "modelopt"}
+    return 4 if quantization in _FOUR_BIT and not unsaid else None
+
+
+def _quantization_config(config: Any) -> dict[str, Any]:
+    """A repository's ``quantization_config``, or nothing when its ``config.json`` has none in that form.
+
+    The file is someone else's (ASVS 5.0 V2.2.1).
+    """
+    found = config.get("quantization_config") if isinstance(config, dict) else None
+    return found if isinstance(found, dict) else {}
+
+
+def _is_bits(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 < value <= 8
+
+
+def weights_bytes(
+    safetensors_parameters: dict[str, int] | None, packed_bits: int | None = None,
+) -> int | None:
+    """Bytes the weights take, from the Hub's dtype -> count breakdown (*packed_bits*: ``weight_bits``)."""
     if not safetensors_parameters:
         return None
-    total = 0
+    total = 0.0
     for dtype, count in safetensors_parameters.items():
-        width = DTYPE_BYTES.get(str(dtype).upper())
+        name = str(dtype).upper()
+        width: float | None = DTYPE_BYTES.get(name)
+        if packed_bits and name in PACKED_DTYPES:
+            width = (packed_bits + _SCALE_BITS) / 8
         if width is None:
             return None  # a dtype we cannot size: unknown, not a guess
         total += int(count) * width
-    return total or None
+    return int(total) or None
 
 
 def compute_dtype(safetensors_parameters: dict[str, int] | None) -> str | None:
@@ -87,7 +153,7 @@ def active_params_from_name(name: str) -> float | None:
 def detect_quantization(name: str, tags: list[str], config: dict[str, Any] | None,
                         safetensors_parameters: dict[str, int] | None) -> str | None:
     """The quantization a checkpoint carries, if any (``None`` for full precision)."""
-    quant_config = (config or {}).get("quantization_config") or {}
+    quant_config = _quantization_config(config)
     method = str(quant_config.get("quant_method") or "").lower()
     if method:
         if method in {"compressed-tensors", "modelopt"}:
@@ -291,7 +357,7 @@ def architecture_from_config(config: dict[str, Any] | None) -> Architecture:
     Vision-language models keep the language model's shape under
     ``text_config``; that is the part the KV cache belongs to.
     """
-    if not config:
+    if not isinstance(config, dict) or not config:
         return Architecture()
     text = config.get("text_config") if isinstance(config.get("text_config"), dict) else {}
 
@@ -379,8 +445,10 @@ def _int(value: Any) -> int | None:
         return None
 
 
-def vllm_runnable(fmt: str, task: str, pipeline: str | None = None) -> tuple[bool, str | None]:
-    """Whether a cluster can serve this checkpoint, and if not, why (a code).
+def vllm_runnable(
+    fmt: str, task: str, pipeline: str | None = None, *, mac: bool = False,
+) -> tuple[bool, str | None]:
+    """Whether a cluster (*mac*: a Mac) can serve this checkpoint, and if not, why (a code).
 
     vLLM serves the text models; a picture model runs in the runtime's image
     app, which loads a whole diffusers pipeline -- a repository without one
@@ -394,7 +462,7 @@ def vllm_runnable(fmt: str, task: str, pipeline: str | None = None) -> tuple[boo
         return True, None
     if fmt == "gguf":
         return False, "gguf"
-    if fmt == "mlx":
+    if fmt == "mlx" and not mac:
         return False, "mlx"
     if fmt == "other":
         return False, "no_weights"

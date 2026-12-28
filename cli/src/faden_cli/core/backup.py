@@ -424,11 +424,15 @@ def restore_env(
     The provenance hash-key and watermark-key versions the install had stay beside the backup's: what was
     hashed or watermarked with any of them is checked with it (core/provenance_keys.py).
 
+    A gate token the gates would not start with (one set by hand, which faden up refused while the gates
+    ran on the one before) goes in as a new one: every command that starts services stops on it, the way
+    back after a restore's swap too. The record follows the renewed ``.env``.
+
     *taken* is the ``.env`` and record as :func:`read_env_snapshot` read them for the restore, and the only
     source then; without it both files are read here.
     """
     from faden_cli.core import key_record, provenance_keys  # noqa: PLC0415
-    from faden_cli.core.env_gen import read_env_file, replace_file  # noqa: PLC0415
+    from faden_cli.core.env_gen import read_env_file, renew_gate_tokens, replace_file  # noqa: PLC0415
 
     if taken is None:
         src = backup_dir / ENV_SNAPSHOT
@@ -440,11 +444,18 @@ def restore_env(
         record = path.read_bytes() if path is not None and path.is_file() else None
         taken = EnvSnapshot(src.read_bytes(), record)
     before = read_env_file(env_path) if env_path.is_file() else {}
-    replace_file(env_path, taken.env)
+    data, renewed = renew_gate_tokens(taken.env)
+    replace_file(env_path, data)
     if taken.record is not None:
         replace_file(key_record.path_for(env_path), taken.record)
     else:
         key_record.path_for(env_path).unlink(missing_ok=True)
+    if renewed:
+        key_record.carry(env_path, taken.env, data, keys_changed=False)
+        warning(
+            f"  {', '.join(renewed)} in the backup's .env: not a token the gates start with, so a new one "
+            "went in. It seals nothing: faden up recreates the services that use it."
+        )
     for note in provenance_keys.keep_after_restore(env_path, before):
         warning(f"  {note}")
     return True

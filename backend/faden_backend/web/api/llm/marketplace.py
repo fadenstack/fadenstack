@@ -22,6 +22,7 @@ from faden_backend.services.inference.drivers.vllm_metal import metal_policy
 from faden_backend.services.llm import image_generation
 from faden_backend.services.marketplace import compat as compat_mod
 from faden_backend.services.marketplace import curated as curated_mod
+from faden_backend.services.marketplace import facts as facts_mod
 from faden_backend.services.marketplace import fit as fit_mod
 from faden_backend.services.marketplace import recipes as recipes_mod
 from faden_backend.services.marketplace import settings as settings_mod
@@ -86,10 +87,19 @@ def _cluster(hardware: list[fit_mod.ClusterHardware], cluster_id: str | None) ->
     return usable[0] if usable else (hardware[0] if hardware else None)
 
 
+def _for_cluster(card: dict[str, Any], cluster: fit_mod.ClusterHardware | None) -> dict[str, Any]:
+    """The card as *cluster* sees it: MLX weights run on a Mac, and nowhere else."""
+    if card.get("format") != "mlx" or cluster is None or not cluster.metal:
+        return dict(card)
+    task = str(card.get("task") or "")
+    runnable, why_not = facts_mod.vllm_runnable("mlx", task, card.get("pipeline"), mac=True)
+    return {**card, "runnable": runnable, "not_runnable_reason": why_not}
+
+
 def _decorate(card: dict[str, Any], cluster: fit_mod.ClusterHardware | None,
               local: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """A card with its fit on *cluster* and whether this server keeps it."""
-    item = dict(card)
+    item = _for_cluster(card, cluster)
     if cluster is not None and item.get("runnable", True):
         needs = fit_mod.quick_needs(item.get("weights_bytes"), single_device=item.get("task") == "images")
         item["fit"] = fit_mod.plan(needs, cluster).to_dict()
@@ -386,7 +396,7 @@ async def model_detail(
     settings_mod.reconcile(suggestion, checked_fit, needs)
     return {
         "hub": hub_state,
-        "model": detail,
+        "model": _for_cluster(detail, chosen),
         "clusters": [c.to_dict() for c in hardware],
         "cluster_id": chosen.environment_id if chosen else None,
         "fits": fits,
@@ -425,6 +435,10 @@ async def _refuse_if_it_cannot_run(session: AsyncSession, repo_id: str, environm
     cluster = next((c for c in await cluster_hardware(session) if c.environment_id == str(environment_id)), None)
     if cluster is None:
         return
+    if detail.get("format") == "mlx" and not cluster.metal:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, detail="MLX weights run only on a Mac with Apple silicon.",
+        )
     verdict = compat_mod.check(detail.get("architecture_facts"), cluster.runtime)
     if verdict.status == compat_mod.CANNOT_RUN:
         raise HTTPException(status.HTTP_409_CONFLICT, detail=verdict.message)

@@ -493,8 +493,9 @@ export const models = {
   artifacts(id: string) {
     return request<Artifact[]>(`/models/${id}/artifacts`);
   },
-  scanLocal() {
-    return request<ScanLocalResult>("/models/scan-local", {
+  /** `hostCache`: also the host's Hugging Face cache, for an administrator's explicit scan. */
+  scanLocal(options: { hostCache?: boolean } = {}) {
+    return request<ScanLocalResult>(`/models/scan-local${options.hostCache ? "?host_cache=true" : ""}`, {
       method: "POST",
     });
   },

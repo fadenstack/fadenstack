@@ -1,15 +1,14 @@
 """What an engine's processes listen on, and whether they may.
 
-An engine serves on its own port on 127.0.0.1, and its libraries open a few
-more listeners on loopback ports that the system picks (torch's gloo does
+An engine serves on a Unix socket (``engine_socket.py``), and its libraries open
+a few listeners on loopback ports that the system picks (torch's gloo does
 that, even for one process). The sandbox cannot say on which address or port a
 process may listen, so the agent looks at the sockets itself, at the start and
 every few seconds after (``NativeRuntimeManager._watcher``).
 
 Allowed: a loopback address (127.0.0.0/8, ``::1``, or the IPv4 form of
-either) together with a port that is the engine's own or in the range the
-system picks from. Every TCP socket that is listening and every bound UDP
-socket counts. A TCP socket in any other state (connected, closing, or only
+either) together with a port in the range the system picks from. Every TCP
+socket that is listening and every bound UDP socket counts. A TCP socket in any other state (connected, closing, or only
 bound) is allowed on a loopback address, on any port, and is a reason to stop
 the engine on any other address. Anything else, and any socket that cannot be
 read, is a reason to stop the engine. At most 2 seconds pass between two looks.
@@ -73,9 +72,8 @@ def is_loopback(address: str) -> bool:
     return ip.is_loopback
 
 
-def port_allowed(port: int, own_port: int | Collection[int]) -> bool:
-    own = {own_port} if isinstance(own_port, int) else set(own_port)
-    return port in own or FIRST_PICKED_PORT <= port <= LAST_PICKED_PORT
+def port_allowed(port: int) -> bool:
+    return FIRST_PICKED_PORT <= port <= LAST_PICKED_PORT
 
 
 def listening(proc: psutil.Process) -> list[Listener]:
@@ -102,7 +100,7 @@ def listening(proc: psutil.Process) -> list[Listener]:
     return found
 
 
-def violation(processes: Iterable[psutil.Process], own_port: int | Collection[int]) -> str | None:
+def violation(processes: Iterable[psutil.Process]) -> str | None:
     """Why the engine may not go on, or ``None``. Sockets that cannot be read count against it."""
     for proc in processes:
         try:
@@ -114,7 +112,7 @@ def violation(processes: Iterable[psutil.Process], own_port: int | Collection[in
                 return f"{'had a connection' if item.connection else 'listened'} on {item} ({item.kind}), an address other than 127.0.0.1"
             if item.connection:
                 continue  # connections on loopback are fine, on any port
-            if not port_allowed(item.port, own_port):
+            if not port_allowed(item.port):
                 return f"listened on {item} ({item.kind}), a port it may not use"
     return None
 
@@ -173,7 +171,7 @@ def _text(call: Callable[[], str]) -> str:
 SYSTEM_DAEMONS = frozenset({"/usr/sbin/distnoted", "/usr/libexec/lsd", "/usr/sbin/cfprefsd", "/usr/libexec/secd"})
 
 
-def _outside_entry(proc: psutil.Process, own_ports: Collection[int]) -> Outside | None:
+def _outside_entry(proc: psutil.Process) -> Outside | None:
     """What one process outside every family does wrong, or ``None``; the process is already known to be one to look at."""
     created = proc.create_time()
     name, exe = _text(proc.name), _text(proc.exe)
@@ -192,7 +190,6 @@ def _outside_entry(proc: psutil.Process, own_ports: Collection[int]) -> Outside 
 def outside_families(
     uid: int,
     families: Collection[int],
-    own_ports: Collection[int],
     *,
     processes: Callable[[], Iterable[psutil.Process]] = psutil.process_iter,
     own_group: int | None = None,
@@ -205,8 +202,7 @@ def outside_families(
 
     A process outside every engine's family may listen nowhere, loopback included: a listening TCP socket or a
     bound UDP socket is listed whatever its address and port. A connection that is not listening is listed only
-    off loopback. (*own_ports* is no longer a reason to allow a listener here; the engines' own families keep the
-    rule of ``violation``.)
+    off loopback. (The engines' own families keep the rule of ``violation``.)
 
     The connections of the four macOS daemons (``SYSTEM_DAEMONS``) are not checked: they are macOS's own per-user
     daemons, they run outside the engine's sandbox, and their programs sit at system paths that the system protects,
@@ -229,7 +225,7 @@ def outside_families(
         if not procs.alive(proc):
             continue
         try:
-            entry = _outside_entry(proc, own_ports)
+            entry = _outside_entry(proc)
         except (psutil.Error, OSError):
             continue
         if entry is not None:
@@ -241,7 +237,6 @@ def outside_again(
     entry: Outside,
     uid: int,
     families: Collection[int],
-    own_ports: Collection[int],
     *,
     lookup: Callable[[int], psutil.Process] = psutil.Process,
     own_group: int | None = None,
@@ -257,7 +252,7 @@ def outside_again(
         return []
     except (psutil.Error, OSError):
         return [entry]  # not known to be gone
-    return outside_families(uid, families, own_ports, processes=lambda: [proc], own_group=own_group, me=me, pgid=pgid)
+    return outside_families(uid, families, processes=lambda: [proc], own_group=own_group, me=me, pgid=pgid)
 
 
 def others_alive(

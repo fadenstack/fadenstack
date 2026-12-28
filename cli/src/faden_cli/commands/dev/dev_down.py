@@ -36,7 +36,7 @@ import click
 
 from faden_cli.core.console import console, error, info, success, warning
 from faden_cli.core.settings import load_config
-from faden_cli.core.workspace import CORE_DIRNAME, dev_logs_dir, resolve_shared_compose
+from faden_cli.core.workspace import CORE_DIRNAME, dev_compose_files, dev_logs_dir, resolve_shared_compose
 
 from .dev_group import dev_group
 
@@ -211,7 +211,7 @@ def dev_down(*, keep_infra: bool, yes: bool) -> None:
 
             heal_dev_env(env_file)
         ctx = ComposeContext(
-            compose_files=[compose_file],
+            compose_files=dev_compose_files(compose_file),
             env_file=env_file if env_file.exists() else None,
             project_dir=compose_file.parent,
         )

@@ -6,7 +6,6 @@ import json
 import os
 import re
 import shutil
-import socket
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -62,6 +61,7 @@ class WorkerSpec:
     model_name: str
     snapshot: Path
     served_model_name: str
+    #: The server's number for this engine (``engine_socket.py``). Nothing listens on it.
     port: int
     gpu_memory_utilization: float
     max_model_len: int | None
@@ -72,6 +72,8 @@ class WorkerSpec:
     #: The backend's readiness deadline, already clamped; None: :func:`ready_timeout`.
     start_timeout_s: int | None = None
     watermark_config: dict[str, Any] | None = field(default=None, repr=False)
+    #: SHA-256 of the token that opens the engine's metrics (``native_metrics.py``); None: the server sends none.
+    metrics_token_sha256: str | None = None
 
 
 def supports_watermark(engines: Any) -> bool:
@@ -321,17 +323,6 @@ def refuse_model_code(snapshot: Path, model_root: Path) -> None:
         stack.extend(reversed(subfolders))
 
 
-def port_free(port: int, host: str = "127.0.0.1") -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        # As uvicorn binds: TIME_WAIT from the last run's connections is no conflict, a listener is.
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            sock.bind((host, port))
-        except OSError:
-            return False
-    return True
-
-
 def parse_spec(payload: dict[str, Any], *, model_root: Path) -> WorkerSpec:
     generation = payload.get("generation")
     if isinstance(generation, bool) or generation is None:
@@ -376,7 +367,16 @@ def parse_spec(payload: dict[str, Any], *, model_root: Path) -> WorkerSpec:
                     for k in ("id", "hf_repo_id", "revision")},
         start_timeout_s=_start_timeout(payload.get("start_timeout_s")),
         watermark_config=_watermark_config(payload["watermark_config"]) if "watermark_config" in payload else None,
+        metrics_token_sha256=_token_digest(payload.get("metrics_token_sha256")),
     )
+
+
+def _token_digest(value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{64}", value):
+        raise NativeError("metrics_token_sha256 must be 64 lower-case hexadecimal digits")
+    return value
 
 
 def _start_timeout(value: Any) -> int | None:
@@ -395,11 +395,10 @@ def _start_timeout(value: Any) -> int | None:
     return int(min(max(seconds, lo), hi))
 
 
-def vllm_args(spec: WorkerSpec, venv: Path, key_path: Path | None = None) -> list[str]:
+def vllm_args(spec: WorkerSpec, venv: Path, socket_path: Path, key_path: Path | None = None) -> list[str]:
     args = [
         str(venv / "bin" / "vllm"), "serve", str(spec.snapshot),
-        "--host", "127.0.0.1",
-        "--port", str(spec.port),
+        "--uds", str(socket_path),
         "--served-model-name", spec.served_model_name,
         "--allowed-media-domains", MEDIA_DOMAINS,
         "--gpu-memory-utilization", f"{spec.gpu_memory_utilization:g}",
@@ -413,8 +412,8 @@ def vllm_args(spec: WorkerSpec, venv: Path, key_path: Path | None = None) -> lis
     return args + spec.extra_args
 
 
-def argv(spec: WorkerSpec, venv: Path, key_path: Path) -> list[str]:
-    return ["/bin/sh", "-c", SHIM, "faden-vllm", *vllm_args(spec, venv, key_path)]
+def argv(spec: WorkerSpec, venv: Path, socket_path: Path, key_path: Path) -> list[str]:
+    return ["/bin/sh", "-c", SHIM, "faden-vllm", *vllm_args(spec, venv, socket_path, key_path)]
 
 
 def environment(spec: WorkerSpec, paths: NativePaths, venv: Path) -> dict[str, str]:

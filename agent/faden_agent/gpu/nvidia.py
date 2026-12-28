@@ -85,7 +85,8 @@ class NvidiaCollector:
         # nvidia-smi reports memory.total = 0 because there is no
         # discrete VRAM — the GPU shares system RAM.  Fall back to
         # total system memory so gauges display something meaningful.
-        if devices and total_mib == 0:
+        unified = bool(devices) and total_mib == 0
+        if unified:
             vm = psutil.virtual_memory()
             total_mib = vm.total // (1024 * 1024)
             used_mib = vm.used // (1024 * 1024)
@@ -114,6 +115,7 @@ class NvidiaCollector:
             total_vram_bytes=total_mib * 1024 * 1024,
             used_vram_bytes=used_mib * 1024 * 1024,
             free_vram_bytes=max(total_mib - used_mib, 0) * 1024 * 1024,
+            unified_memory=unified,
         )
 
     async def device_count(self) -> int:

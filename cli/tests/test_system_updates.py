@@ -28,4 +28,4 @@ def test_a_release_installs_the_system_updates_anew(dockerfile: str, command: st
 
 def test_the_release_build_passes_the_time() -> None:
     workflow = (ROOT / ".github" / "workflows" / "docker-build-reusable.yml").read_text(encoding="utf-8")
-    assert "SYSTEM_UPDATE=${{ steps.updates.outputs.stamp }}" in workflow
+    assert "SYSTEM_UPDATE=${{ needs.prepare.outputs.stamp }}" in workflow

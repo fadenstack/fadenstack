@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import platform
 import shlex
 import shutil
+import socket
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
 
-from faden_cli.core.console import error, info, success, warning
+from faden_cli.core.console import console, error, info, success, warning
 from faden_cli.core.private_files import write_private
 from faden_cli.core.edge import is_this_machine_url, trust_for, verify_for
 from faden_cli.core.registry import CORE_REPO, core_repo_clone_url
+from faden_cli.core.sysinfo import apple_silicon
 
 # The agent lives in the core repository, under agent/.
 _NODE_AGENT_DIR = "agent"
@@ -28,11 +32,13 @@ def create_enrollment_token(
     *,
     note: str = "Auto-enrolled local node",
     install_dir: Path | None = None,
+    this_host: bool = False,
 ) -> str | None:
     """Create an enrollment token via the backend API.
 
     Returns the plaintext token string, or None on failure. *install_dir* is the install the console's
-    certificate is checked against (verify_for).
+    certificate is checked against (verify_for). *this_host* asks for a token that marks the machine as the
+    server's own (``advertised_and_mark``).
     """
     url = f"{backend_url.rstrip('/')}/api/admin/system/nodes/enrollment-tokens"
     headers = {
@@ -40,8 +46,9 @@ def create_enrollment_token(
         "Content-Type": "application/json",
     }
     try:
+        body = {"note": note, **({"this_host": True} if this_host else {})}
         resp = httpx.post(
-            url, json={"note": note}, headers=headers, timeout=15,
+            url, json=body, headers=headers, timeout=15,
             verify=verify_for(backend_url, install_dir),
         )
         if resp.status_code in (200, 201):
@@ -53,7 +60,7 @@ def create_enrollment_token(
             return None
         error(f"Failed to create enrollment token (HTTP {resp.status_code}): {resp.text}")
         return None
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, OSError) as exc:
         error(f"Could not reach backend for enrollment token: {exc}")
         return None
 
@@ -109,12 +116,265 @@ def remove_local_node_agent(*, workspace: Path, use_sudo: bool = True) -> bool:
     return True
 
 
-def _derive_loki_url(backend_url: str) -> str:
-    """Derive Loki push URL from the backend URL (same host, port 3100)."""
-    parsed = urlparse(backend_url)
-    host = parsed.hostname or "127.0.0.1"
-    scheme = parsed.scheme or "http"
-    return f"{scheme}://{host}:3100"
+def _is_loopback_host(host: str) -> bool:
+    """Whether *host* only ever means this machine: ``localhost``, 127.0.0.0/8 or ``::1``."""
+    bare = host.strip().strip("[]").lower()
+    if bare == "localhost" or bare.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(bare).is_loopback
+    except ValueError:
+        return False
+
+
+def this_host_address() -> str | None:
+    """This host's address on its default route: how containers on it and other machines reach it.
+
+    Connecting a UDP socket sends nothing; the kernel only picks the route and its source address.
+    TEST-NET-1 (RFC 5737) is never a real destination. Without a default route, the first IPv4
+    address of a real interface (``tls.machine_names``) is taken.
+    """
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))
+            address = str(probe.getsockname()[0])
+        if address != "0.0.0.0" and not ipaddress.ip_address(address).is_loopback:  # noqa: S104 - compared, not bound
+            return address
+    except (OSError, ValueError):
+        pass
+    from faden_cli.core.tls import machine_names  # noqa: PLC0415
+
+    for name in machine_names():
+        try:
+            ip = ipaddress.ip_address(name)
+        except ValueError:
+            continue
+        if ip.version == 4 and not ip.is_loopback and not ip.is_link_local:  # noqa: PLR2004
+            return name
+    return None
+
+
+def same_host_advertise_host(  # noqa: PLR0911 - one return for each kind of host given
+    backend_url: str, advertise_host: str = "", *, gateway_in_container: bool = True
+) -> str:
+    """The address an agent on the server's own host advertises for the models it serves.
+
+    One given (``--local-node-advertise-host``) wins, as an address. With a backend URL another machine could
+    use, none: the agent takes its address on the route to the backend. With a loopback one --
+    ``https://localhost``, which ``faden deploy --local-node`` hands the agent on its own host -- this host's
+    address: the agent would otherwise advertise 127.0.0.1, and the gateway, in its container, would call its
+    own loopback for the model. Empty when no address is found; the caller says so. On a Mac none is given
+    either: the agent offers its models at 127.0.0.1, its packet filter lets only loopback in, and Docker
+    Desktop's containers reach that at ``host.docker.internal``. *gateway_in_container* is false for
+    ``faden dev up``, whose gateway runs on the host and reaches loopback. An IPv6 address comes in brackets:
+    the agent writes it into URLs.
+    """
+    own = advertise_host.strip()
+    darwin = platform.system() == "Darwin"
+    if not own:
+        if darwin or not gateway_in_container or not is_loopback_url(backend_url):
+            return ""
+        return this_host_address() or ""
+    address = _as_address(own, warn=True)
+    if not _is_loopback_host(address):
+        return _in_url(address)
+    if darwin:
+        return "127.0.0.1"  # where the Mac agent offers its models, ::1 included
+    if not gateway_in_container:
+        return _in_url(address)
+    if _is_address(own):
+        warning(
+            f"{own} is this host's loopback, which the gateway's container cannot reach:"
+            " pass this host's own address with --local-node-advertise-host."
+        )
+        return _in_url(address)
+    # A name for this machine only (Ubuntu maps the host name to 127.0.1.1): advertised, the gateway's
+    # container would dial itself. This host's address on its default route is what was meant.
+    found = this_host_address()
+    if found:
+        info(f"{own} means only this host's loopback here: its models are offered at {found} instead.")
+        return found
+    warning(
+        f"{own} means only this host's loopback here, which the gateway's container cannot reach:"
+        " pass this host's own address with --local-node-advertise-host."
+    )
+    return own
+
+
+def advertised_and_mark(
+    backend_url: str, advertise_host: str = "", *, remote: bool = False, gateway_in_container: bool = True
+) -> tuple[str, bool]:
+    """The address the local node's agent advertises, and whether its token marks it as the server's own host.
+
+    Both come from one lookup. On a Mac the mark has the server reach the models at loopback, so it goes only
+    with a loopback address. On Linux, under ``faden deploy``, it tells the server which of its machines it
+    shares its memory with, so models there keep to the share ``faden tune`` keeps for them. There it goes
+    only with an address of this host other than loopback. The agent also joins with that address
+    (``_join_host``), so the server never takes the machine for the host it reaches at loopback. ``faden dev
+    up`` (*gateway_in_container* off) keeps no such share and marks nothing on Linux. A node on another
+    machine (*remote*) advertises what was given, unmarked.
+    """
+    if remote:
+        return advertise_host.strip(), False
+    address = same_host_advertise_host(backend_url, advertise_host, gateway_in_container=gateway_in_container)
+    if platform.system() != "Darwin":
+        return address, gateway_in_container and bool(_own_address(address))
+    return address, offers_models_at_loopback(backend_url, address)
+
+
+#: NAT64's well-known prefix (RFC 6052): the last 32 bits are an IPv4 address.
+_NAT64 = ipaddress.IPv6Network("64:ff9b::/96")
+
+
+def _own_address(address: str) -> str:
+    """*address* as the server stores it, when it is an address of this host on a network; else empty.
+
+    By the server's rules (the backend's ``nodes/this_host.py``): an IPv4 address inside IPv6 (mapped,
+    compatible, NAT64) is that IPv4 address, and 0.0.0.0 and :: mean the machine itself, as loopback does.
+    A link-local address (169.254.0.0/16, fe80::/10, any with a zone) reaches no container either.
+    """
+    bare = address.strip()
+    if len(bare) >= 2 and bare.startswith("[") and bare.endswith("]"):  # noqa: PLR2004 - one pair of brackets
+        bare = bare[1:-1]
+    if "%" in bare:
+        return ""
+    try:
+        parsed: ipaddress.IPv4Address | ipaddress.IPv6Address = ipaddress.ip_address(bare)
+    except ValueError:
+        return ""
+    if isinstance(parsed, ipaddress.IPv6Address):
+        number = int(parsed)
+        # ``::`` (0) and ``::1`` (1) are unspecified and loopback, not IPv4-compatible.
+        if parsed.ipv4_mapped is not None or parsed in _NAT64 or (number > 1 and not number >> 32):
+            parsed = ipaddress.IPv4Address(number & 0xFFFFFFFF)
+    if parsed.is_loopback or parsed.is_unspecified or parsed.is_link_local:
+        return ""
+    return str(parsed)
+
+
+#: What a token made for the server's own host starts with (the backend's ``nodes/this_host.TOKEN_PREFIX``).
+_THIS_HOST_TOKEN_PREFIX = "here."  # noqa: S105 - a prefix the server puts in front, no secret
+
+
+def _this_host_token_unfit(enrollment_token: str, advertise_host: str, *, remote: bool) -> str:
+    """Why a token made for the server's own host cannot go to this agent; empty when it can.
+
+    A machine that joins at loopback with such a token counts as the host the server reaches at loopback,
+    and the join decides that for good. ``faden deploy`` asks for one only on a Mac, or where the agent
+    joins with an address of its own (``_join_host``). A token passed by hand gets the same rule, and
+    another machine never takes one.
+    """
+    if not enrollment_token.startswith(_THIS_HOST_TOKEN_PREFIX):
+        return ""
+    if remote:
+        return (
+            "This enrollment token is made for the server's own host, not for another machine. Leave out"
+            " --local-node-enrollment-token: a token for that machine is made for you."
+        )
+    if platform.system() == "Darwin" or _join_host(advertise_host):
+        return ""
+    return (
+        "This enrollment token is made for the server's own host, and the agent here has no address of its"
+        " own to join with. Pass --local-node-advertise-host <this host's address>, or leave out"
+        " --local-node-enrollment-token."
+    )
+
+
+def _join_host(advertise_host: str) -> str:
+    """The address an agent off a Mac joins with: the one it advertises, when ``_own_address`` takes it.
+
+    Left to it, the agent joins with its address on the route to the backend: 127.0.0.1 for
+    ``https://localhost``, or for a host name that Ubuntu maps to 127.0.1.1. A machine that joins at loopback
+    with a token made for the server's own host counts as that host (the backend's ``nodes/this_host.py``).
+    Empty on a Mac, where the server reaches the models at loopback.
+    """
+    if platform.system() == "Darwin":
+        return ""
+    return _own_address(advertise_host)
+
+
+def _as_address(host: str, *, warn: bool = False) -> str:
+    """*host* as an address; unchanged when it resolves to none here, or only to link addresses.
+
+    A name would reach the server from the Docker gateway, which the server refuses as its own host. An answer
+    another machine can dial wins over loopback (Ubuntu maps the host name to 127.0.1.1); a name for this
+    machine only (``localhost``) is 127.0.0.1, on a Mac where the agent offers its models. An IPv4 address
+    written as IPv6 (``::ffff:192.168.1.7``) is the IPv4 one.
+    """
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        pass
+    else:
+        mapped = getattr(address, "ipv4_mapped", None)
+        return str(mapped or address)
+    if _is_loopback_host(host):
+        return "127.0.0.1"
+    answers = _answers(host)
+    usable = [a for a in answers if not (a.is_loopback or a.is_unspecified or a.is_link_local)]
+    if usable:
+        return str(usable[0])
+    if any(a.is_loopback for a in answers):
+        return "127.0.0.1"
+    if answers and warn:
+        warning(
+            f"{host} names only this host's link here, which the gateway's container cannot reach:"
+            " pass this host's own address with --local-node-advertise-host."
+        )
+    return host
+
+
+def _is_address(text: str) -> bool:
+    try:
+        ipaddress.ip_address(text.strip("[]"))
+    except ValueError:
+        return False
+    return True
+
+
+def _in_url(host: str) -> str:
+    """*host* as a URL carries it: an IPv6 address in brackets, anything else as it is."""
+    try:
+        return f"[{host}]" if ipaddress.ip_address(host).version == 6 else host  # noqa: PLR2004 - IP version
+    except ValueError:
+        return host
+
+
+def _answers(name: str) -> list[ipaddress.IPv4Address]:
+    """The IPv4 addresses this host's resolver gives for *name*; none for one it cannot resolve or encode."""
+    try:
+        infos = socket.getaddrinfo(name, None, socket.AF_INET, socket.SOCK_STREAM)
+    except (OSError, UnicodeError):  # UnicodeError: an empty or over-long label ("spark..lan")
+        return []
+    answers = []
+    for info_ in infos:
+        try:
+            answers.append(ipaddress.IPv4Address(info_[4][0]))
+        except (ValueError, IndexError, TypeError):
+            continue
+    return answers
+
+
+def is_loopback_url(url: str) -> bool:
+    """Whether *url* names this machine only (``https://localhost``, ``http://127.0.0.1:8000``)."""
+    return _is_loopback_host(urlparse(url).hostname or "")
+
+
+def offers_models_at_loopback(backend_url: str, advertise_host: str = "") -> bool:
+    """Whether the agent on the server's own host will offer its models at loopback: a Mac, given no other address.
+
+    The server trusts that address only from a machine that joins with a token made for its own host.
+    """
+    own = advertise_host.strip()
+    if platform.system() != "Darwin" or not is_loopback_url(backend_url):
+        return False
+    # Decided from the address that is advertised (same_host_advertise_host), not the name given for it.
+    return not own or _is_loopback_host(_as_address(own))
+
+
+def loopback_is_unreachable(backend_url: str) -> bool:
+    """Whether models on *backend_url*'s loopback are out of the containers' reach (not so on a Mac)."""
+    return platform.system() != "Darwin" and is_loopback_url(backend_url)
 
 
 def _build_env_lines(
@@ -122,14 +382,19 @@ def _build_env_lines(
     advertise_host: str,
     enrollment_token: str,
 ) -> list[str]:
-    """Build the common env lines for all provisioning paths."""
-    loki_url = _derive_loki_url(backend_url)
+    """Build the common env lines for all provisioning paths.
+
+    No Loki address: the agent asks the backend where its logs go (log-sink?via=backend) and pushes them over
+    its own authenticated connection. Loki's gate asks for a token no machine holds (shared/gate/bearer.conf).
+    """
     lines = [
         f"FADEN_NODE_AGENT_BACKEND_URL={backend_url}",
-        f"FADEN_NODE_AGENT_LOKI_URL={loki_url}",
     ]
     if advertise_host:
         lines.append(f"FADEN_NODE_AGENT_ADVERTISE_HOST={advertise_host}")
+    join_host = _join_host(advertise_host)
+    if join_host:
+        lines.append(f"FADEN_NODE_AGENT_HOST={join_host}")
     if enrollment_token:
         lines.append(f"FADEN_NODE_AGENT_ENROLLMENT_TOKEN={enrollment_token}")
     else:
@@ -192,6 +457,10 @@ def provision_local_node_agent(
     backend_url = backend_url.strip() or "http://127.0.0.1:8000"
     advertise_host = advertise_host.strip()
     enrollment_token = enrollment_token.strip()
+    unfit = _this_host_token_unfit(enrollment_token, advertise_host, remote=bool(remote_host))
+    if unfit:
+        error(unfit)
+        return False
 
     if remote_host:
         if agent_dir is None:
@@ -254,14 +523,14 @@ def _provision_release(
     ca_file: Path | None = None,
     allow_http: bool = False,
 ) -> bool:
-    """Install the released agent through the backend's own install line (Linux).
+    """Install the released agent through the backend's own install line (Linux, or a Mac).
 
     The line downloads the build this core release pins and refuses it unless
     it hashes to the pinned SHA-256, so what runs here is what was released.
     """
-    if platform.system() != "Linux":
+    if platform.system() not in ("Linux", "Darwin"):
         error(
-            "No core checkout found, and the released agent is a Linux binary. "
+            "No core checkout found, and the released agent runs on Linux or on a Mac. "
             "Install the agent on this machine from the console's install line, "
             "or run from a development workspace."
         )
@@ -270,6 +539,14 @@ def _provision_release(
     if refused:
         error(refused)
         return False
+    if platform.system() == "Darwin":
+        return _provision_mac_release(
+            backend_url=backend_url,
+            advertise_host=advertise_host,
+            enrollment_token=enrollment_token,
+            use_sudo=use_sudo,
+            ca_file=ca_file,
+        )
     script = _fetch_install_line(backend_url, ca_file)
     if script is None:
         return False
@@ -294,6 +571,89 @@ def _provision_release(
         return False
     success("Released node agent installed.")
     return True
+
+
+def _provision_mac_release(
+    *,
+    backend_url: str,
+    advertise_host: str,
+    enrollment_token: str,
+    use_sudo: bool,
+    ca_file: Path | None,
+) -> bool:
+    """The install line on a Mac, where the agent is always a system service and the script demands root."""
+    if not apple_silicon():
+        error("This is an Intel Mac. The Fadenstack agent needs a Mac with Apple Silicon.")
+        return False
+    if not use_sudo:
+        error("On a Mac the agent is a system service, which needs sudo: leave out --local-node-no-sudo.")
+        return False
+    ca = str(ca_file) if ca_file else None
+    # The arguments carry the backend, and a file the token: neither is set in the environment as well.
+    in_args = ("FADEN_NODE_AGENT_BACKEND_URL=", f"{_TOKEN_VARIABLE}=")
+    env_lines = _build_env_lines(backend_url, advertise_host, enrollment_token)
+    kept = [line for line in env_lines if not line.startswith(in_args)]
+    env = {**os.environ, **dict(line.split("=", 1) for line in kept)}
+    sudo: list[str] = []
+    if os.geteuid() != 0:
+        # sudo drops the environment: what the arguments do not carry is set again behind it.
+        sudo = ["sudo", "env", *kept] if kept else ["sudo"]
+        why = ""
+        if not sys.stdin.isatty():
+            # Without a terminal sudo cannot ask for the password.
+            if _run(["sudo", "-n", "true"], check=False) != 0:
+                why = "Installing the agent needs your password, and there is no terminal to ask in."
+        else:
+            # Asked for on its own, so that a refused password is told from a failed installation.
+            info("The agent is a system service on this Mac: sudo asks for your Mac password.")
+            if subprocess.run(["sudo", "-v"], check=False).returncode != 0:  # noqa: S607
+                why = "sudo did not accept the password, so the agent was not installed."
+        if why:
+            if offers_models_at_loopback(backend_url, advertise_host):
+                # Joined through the console it would be any machine, not the server's own.
+                error(f"{why} Run `faden deploy --local-node` again in a terminal.")
+                return False
+            # Asking to join, not with the token: what is printed here may end up in a log.
+            error(f"{why} Run this in a terminal:")
+            join = _install_line_args(backend_url, "", True, ca)
+            _print_mac_install_command(backend_url, sudo, join, ca_file)
+            return False
+    script = _fetch_install_line(backend_url, ca_file)
+    if script is None:
+        return False
+    # Root runs this file, after a wait for the password: it lies in a new folder of this user's own (0700, in
+    # the home folder, not a shared /tmp), where no other account can put something else in its place. The
+    # token is a file there (0600), not an argument: every account can read a command's arguments.
+    with tempfile.TemporaryDirectory(prefix=".faden-agent-", dir=Path.home()) as folder:
+        path = Path(folder) / "faden-agent.sh"
+        path.write_text(script, encoding="utf-8", newline="\n")
+        token_file = ""
+        if enrollment_token:
+            token_file = str(write_private(Path(folder) / "token", enrollment_token.encode()))
+        args = _install_line_args(backend_url, token_file, True, ca)
+        info(f"Installing the released node agent through the backend's install line ({path}).")
+        proc = subprocess.run([*sudo, "sh", str(path), *args], env=env, check=False)  # noqa: S603
+    if proc.returncode != 0:
+        error("Installing the released node agent failed.")
+        return False
+    success("Released node agent installed.")
+    return True
+
+
+def _print_mac_install_command(
+    backend_url: str, sudo: list[str], args: list[str], ca_file: Path | None,
+) -> None:
+    """What to run in a terminal instead: fetch the install line into a folder of one's own, then run it."""
+    trust = ["--cacert", str(ca_file)] if ca_file else []
+    url = f"{backend_url.rstrip('/')}/api/install/faden-agent.sh"
+    # As it is: no markup (an IPv6 address has brackets) and no wrapping, so that it can be copied.
+    command = (
+        'd=$(mktemp -d "$HOME/.faden-agent-XXXXXX") && '
+        f'{shlex.join(["curl", "-fsS", *trust])} -o "$d/faden-agent.sh" {shlex.quote(url)} && '
+        f'{shlex.join([*sudo, "sh"])} "$d/faden-agent.sh" {shlex.join(args)}; rm -rf "$d"'
+    )
+    console.print(command, markup=False, highlight=False, soft_wrap=True)
+    info("Then approve this Mac in the console, under Machines.")
 
 
 #: Where the agent finds its enrolment token. The install line takes it from a file (--token-file).
@@ -791,14 +1151,11 @@ HOME_DIR="$(eval echo ~"$SVC_USER")"
 STATE_DIR="$HOME_DIR/.local/share/faden-agent"
 [ "$(id -u)" -eq 0 ] && STATE_DIR="/var/lib/faden-agent"
 CONFIG_DIR="$HOME_DIR/.config/faden-agent"
-# Model store: standard HuggingFace cache in the service user's home, so the
-# agent owns it without a root-owned /srv path (see
-# faden_agent.config._default_model_store_root).
-MODEL_STORE="$HOME_DIR/.cache/huggingface"
+# The model store is the agent's to choose and to make (faden_agent.model_store):
+# made here with sudo, the folders above it in the user's home would be root's.
 PROTECT_HOME="yes"
-RW_PATHS="$MODEL_STORE $STATE_DIR"
+RW_PATHS="$STATE_DIR"
 case "$STATE_DIR" in "$HOME_DIR"*) PROTECT_HOME="read-only"; RW_PATHS="$RW_PATHS $CONFIG_DIR" ;; esac
-case "$MODEL_STORE" in "$HOME_DIR"*) PROTECT_HOME="read-only" ;; esac
 USER_ENV_FILE="$CONFIG_DIR/agent.env"
 
 # Find the agent binary for ExecStart
@@ -827,26 +1184,19 @@ else
 fi
 rm -f "$TMP_SVC"
 
-# Ensure state and model directories exist with correct ownership
+# Ensure the state directory exists with correct ownership
 if [ -n "$SUDO_BIN" ]; then
   $SUDO_BIN mkdir -p "$STATE_DIR" || true
   $SUDO_BIN chown "$SVC_USER:$SVC_GROUP" "$STATE_DIR" || true
-  $SUDO_BIN mkdir -p "$MODEL_STORE" || true
-  $SUDO_BIN chown "$SVC_USER:$SVC_GROUP" "$MODEL_STORE" || true
 else
   mkdir -p "$STATE_DIR" || true
-  mkdir -p "$MODEL_STORE" || true
 fi
 
-# Derive Loki URL from backend (same host, port 3100)
-BACKEND_HOST=$(echo "$BACKEND_URL" | sed -E 's|^https?://([^:/]+).*|\1|')
-BACKEND_SCHEME=$(echo "$BACKEND_URL" | sed -E 's|^(https?)://.*|\1|')
-LOKI_URL="${{BACKEND_SCHEME}}://${{BACKEND_HOST}}:3100"
+# No Loki address: the agent asks the backend where its logs go and pushes them through it.
 
 TMP_ENV="$(mktemp)"
 {{
   printf "FADEN_NODE_AGENT_BACKEND_URL=%s\\n" "$BACKEND_URL"
-  printf "FADEN_NODE_AGENT_LOKI_URL=%s\\n" "$LOKI_URL"
   if [ -n "$ADVERTISE_HOST" ]; then
     printf "FADEN_NODE_AGENT_ADVERTISE_HOST=%s\\n" "$ADVERTISE_HOST"
   fi

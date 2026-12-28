@@ -24,6 +24,7 @@ from faden_cli.core.env_gen import read_env_file, write_env_file
 from faden_cli.core.settings import FadenConfig
 
 NAMES = ["localhost", "127.0.0.1", "::1", "box", "192.0.2.61"]
+real_machine_names = tls.machine_names
 
 
 @pytest.fixture(autouse=True)
@@ -43,6 +44,15 @@ def install(tmp_path: Path) -> Path:
 
 def _load(path: Path) -> x509.Certificate:
     return x509.load_pem_x509_certificate(path.read_bytes())
+
+
+def test_the_reverse_name_of_loopback_is_no_name_of_the_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What a Mac without a DNS name gives as its full name."""
+    monkeypatch.setattr(tls.socket, "gethostname", lambda: "mac.local")
+    monkeypatch.setattr(tls.socket, "getfqdn", lambda: "1." + "0." * 31 + "ip6.arpa")
+    names = real_machine_names()
+    assert "mac.local" in names
+    assert not [name for name in names if name.endswith(".arpa")]
 
 
 # ── made here ─────────────────────────────────────────────────────

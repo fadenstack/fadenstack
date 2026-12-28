@@ -368,6 +368,8 @@ class ModelArtifactCoordinator:
             # simply has no copy to send.  Name the server, and say what would
             # fix it.
             store = settings.model_store_root
+            if settings.host_hf_cache_dir:
+                store = f"{store} and {settings.host_hf_cache_dir}"
             readiness.blockers.append(
                 f"This server has no local copy of {model.hf_repo_id} to send "
                 f"(looked in {store}). Import or download the model here first, "

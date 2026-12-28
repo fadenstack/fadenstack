@@ -305,7 +305,8 @@ class NativeBackend(ProxyBackend):
         from faden_agent.native_proxy import NativeProxy  # noqa: PLC0415
 
         self._tls = tls
-        self.proxy = proxy or NativeProxy()
+        where: dict[str, Any] = {"bind_hosts": ("127.0.0.1",)} if tls.loopback_only else {}
+        self.proxy = proxy or NativeProxy(engine_socket=tls.engine_socket, **where)
         self._firewall_fn = firewall or firewall_state
         self._firewall: dict[str, Any] | None = None
         self._warned = False
@@ -396,7 +397,13 @@ class ModelTls:
         image_loader: Callable[..., Awaitable[Any]] | None = None,
         now: Callable[[], datetime] | None = None,
         backend: ProxyBackend | None = None,
+        engine_socket: Callable[[int], Any] | None = None,
+        loopback_only: bool = False,
     ) -> None:
+        #: A Mac: the socket behind an engine's number (``NativeRuntimeManager.engine_socket``).
+        self.engine_socket = engine_socket
+        #: A Mac: the server is on this machine, so the proxy listens on 127.0.0.1 alone (``AgentConfig.loopback_only``).
+        self.loopback_only = loopback_only
         #: nginx in a container on Linux; the in-agent proxy on a Mac.
         self._backend: ProxyBackend = backend or (NativeBackend(self) if sys.platform == "darwin" else ContainerNginx(self))
         self._runtime = runtime

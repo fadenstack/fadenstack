@@ -158,6 +158,10 @@ class NativePaths:
     def ipc_path_length(self, deployment_id: str) -> int:
         return len(str(self.tmp(deployment_id))) + 1 + 36
 
+    def engine_socket(self, deployment_id: str) -> Path:
+        """Where the engine serves (``engine_socket.py``). Shorter than the IPC paths beside it."""
+        return self.tmp(deployment_id) / "api.sock"
+
     def watermark_key(self, deployment_id: str) -> Path:
         return self.tmp(deployment_id) / "wm" / "key"
 

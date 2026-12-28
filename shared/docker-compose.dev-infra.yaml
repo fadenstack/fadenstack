@@ -1,0 +1,10 @@
+# `faden dev up` only (core/workspace.py, dev_compose_files): never an install's compose file.
+#
+# A development stack starts no grafana-gate: its backend runs on the host, out of the gate's reach (the gate
+# asks it about the console session), and dev mode signs anyone in as the administrator anyway. Grafana takes
+# its port itself here. The main compose file fixes Grafana to 127.0.0.1:3002, and nothing in .env moves it.
+services:
+  grafana:
+    environment:
+      GF_SERVER_HTTP_ADDR: 0.0.0.0
+      GF_SERVER_HTTP_PORT: "3000"

@@ -3809,6 +3809,32 @@
       "host_mode": "Die Verschlüsselung zwischen den Maschinen setzt voraus, dass Ray im Runtime-Container des Agenten läuft. {{hosts}} führt Ray direkt auf der Maschine aus und kann sie nicht anwenden. Starten Sie dort den Runtime-Container des Agenten.",
       "switch_off_warning": "Rays Datenverkehr zwischen den Maschinen läuft dann unverschlüsselt durch das Netzwerk."
     },
+    "head_models": {
+      "title": "Modelle auf der Head-Maschine",
+      "runs": "Führt Modelle aus",
+      "coordinates": "Nur Koordination",
+      "restarting": "Startet neu",
+      "runs_detail": "Die Head-Maschine führt Modelle aus wie die anderen Maschinen. Sie führt außerdem Rays Kontrollspeicher sowie den Controller und den Proxy von Serve aus.",
+      "coordinates_detail": "Die Head-Maschine führt Rays Kontrollspeicher sowie den Controller und den Proxy von Serve aus. Sie bietet Ray keinen Beschleuniger an, daher laufen die Modelle auf den anderen Maschinen.",
+      "switch": "Modelle auf der Head-Maschine ausführen",
+      "help": "Schalten Sie dies aus, wenn die Head-Maschine zugleich den Fadenstack-Server beherbergt. Ein Modell dort belegt Speicher, den der Server braucht, vor allem bei einer GPU, die sich den Systemspeicher teilt.",
+      "off_warning": "Der Cluster startet auf jeder Maschine neu. Seine Modelle halten an und laden neu, bei einem großen Modell dauert das Minuten. Modelle von der Head-Maschine brauchen Platz auf den anderen Maschinen.",
+      "on_warning": "Der Cluster startet auf jeder Maschine neu. Seine Modelle halten an und laden neu, bei einem großen Modell dauert das Minuten.",
+      "restart_confirm": "Cluster neu starten"
+    },
+    "machine_caps": {
+      "title": "Speicher für Modelle neben dem Server",
+      "detail": "Auf der Maschine, die auch den Fadenstack-Server ausführt, dürfen die Modelle dieses Clusters zusammen nur den Anteil belegen, den faden tune dort für Modelle freihält. Ein Modell zu speichern, seinen Anteil oder seine Kopien zu erhöhen oder es zu starten, wird abgelehnt, wenn es diesen Anteil überschreiten würde. Andere Maschinen werden nicht geprüft.",
+      "col_machine": "Maschine",
+      "col_server": "Fadenstack-Server",
+      "server_label": "{{machine}} führt den Fadenstack-Server aus",
+      "server_help": "Markieren Sie die Maschine, die auch den Fadenstack-Server ausführt. Hält faden tune dort keinen Anteil für Modelle frei, wird nichts geprüft.",
+      "server_found": "Automatisch erkannt",
+      "server_auto": "Solange keine Auswahl gespeichert ist, ist die Maschine markiert, die faden deploy --local-node auf dem Host des Servers angemeldet hat. Entfernen Sie die Markierung und speichern Sie, um keine Maschine zu prüfen.",
+      "placement_note": "Kopien, die Ray frei auf mehrere Maschinen verteilt, werden keiner einzelnen Maschine angerechnet.",
+      "save": "Speichern",
+      "saved": "Gespeichert."
+    },
     "model_downloads": {
       "title": "Woher die Maschinen Modelle bekommen",
       "title_standalone": "Woher der Mac Modelle bekommt",

@@ -99,9 +99,9 @@ def _driver_hook(driver: type | None, manager_name: str, hook_name: str) -> Any:
     return getattr(manager, hook_name, None)
 
 
-async def _run_admission(hook: Any, session: AsyncSession, *args: Any) -> Any:
+async def _run_admission(hook: Any, session: AsyncSession, *args: Any, **kwargs: Any) -> Any:
     try:
-        return await hook(session, *args)
+        return await hook(session, *args, **kwargs)
     except AdmissionRefused as exc:
         raise ConflictError(str(exc)) from exc
 
@@ -915,6 +915,8 @@ class DeploymentService:
                 approved_by=approved_by,
             )
             provided_spec = spec
+        if provided_spec is not ... or dds == DeploymentDesiredState.ACTIVE:
+            await self._admit_change(deployment_id, provided_spec, dds)
         try:
             updated = await self.dao.update(
                 deployment_id,
@@ -938,6 +940,27 @@ class DeploymentService:
             await self.session.flush()
             await self.session.refresh(updated)
         return updated
+
+    async def _admit_change(
+        self, deployment_id: uuid.UUID, spec: dict[str, Any] | Any, desired_state: DeploymentDesiredState | None | Any,
+    ) -> None:
+        """Let the driver refuse a change that adds load: a new spec, or a start (``admit_change``)."""
+        current = await self.dao.get(deployment_id)
+        if current is None:
+            return  # the update below says there is no such deployment
+        environment = await self.environment_dao.get(current.environment_id)
+        if environment is None:
+            return
+        driver = resolve_driver(await driver_key_for(self.session, environment))
+        hook = _driver_hook(driver, "deployment_manager", "admit_change")
+        if hook is None:
+            return
+        await _run_admission(
+            hook, self.session, environment, current,
+            dict(current.spec_json or {}) if spec is ... else spec,
+            desired_state=current.desired_state if desired_state is ... or desired_state is None
+            else desired_state.value,
+        )
 
     async def request_reconcile(self, deployment_id: uuid.UUID) -> InferenceDeployment:
         """Queue the deployment for the reconciler (observed state untouched).

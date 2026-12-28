@@ -38,6 +38,7 @@ from faden_backend.services import edge_trust
 from faden_backend.services.inference import image_cache
 from faden_backend.services.inference.bundles import default_bundle_registry
 from faden_backend.services.nodes import NodeControlService
+from faden_backend.services.nodes.this_host import is_this_host
 from faden_backend.settings import settings
 
 log = logging.getLogger(__name__)
@@ -163,9 +164,14 @@ async def node_log_sink(
     when the front door is, and Loki stays on the server's loopback address.
     Pushed straight to Loki they were plain HTTP to a Loki without
     authentication -- and failed wherever Loki was not published at all.
+    Behind Loki's gate (``loki_token``) only the server holds the token, so
+    an agent that cannot push through the backend gets no address at all.
     """
     if via == "backend" and not settings.agent_loki_url.strip() and settings.loki_base_url.strip():
         return {"loki_url": LOG_PUSH_BASE, "via": "backend"}
+    if settings.loki_token.strip() and not settings.agent_loki_url.strip():
+        # Loki's gate asks for a token no machine holds: a straight address would answer 401 to every push.
+        return {"loki_url": None}
     return {
         "loki_url": agent_log_sink(
             settings.loki_base_url, settings.agent_loki_url, request.url.hostname,
@@ -251,10 +257,13 @@ async def node_log_push(
             stamped = _stamped_body(body, host)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    from faden_backend.web.api.logs.views import loki_headers  # noqa: PLC0415
+
     base = settings.loki_base_url.rstrip("/")
     try:
         answer = await _loki_client().post(
-            f"{base}/loki/api/v1/push", content=stamped, headers={"Content-Type": "application/json"},
+            f"{base}/loki/api/v1/push", content=stamped,
+            headers={"Content-Type": "application/json", **loki_headers()},
         )
     except Exception as exc:  # noqa: BLE001 - the agent sends them again on its next pass
         log.warning("Forwarding logs from %s to Loki failed: %s", host, exc)
@@ -334,7 +343,7 @@ async def node_machine_tls(
         "trust_pem": trust,
         "trust_sha256": authority.bundle_sha256(trust),
         "issuer_key_id": issuer,
-        "names": store.machine_names(node.host),
+        "names": store_names(node),
         "client_name": authority.GATEWAY_CLIENT,
         "renew_before_sec": int(authority.RENEW_BEFORE.total_seconds()),
     }
@@ -366,6 +375,7 @@ async def node_machine_tls_certificate(
         try:
             issued = await store.issue_for_node(
                 session, settings.settings_master_key, node_id=node.id, host=node.host, csr_pem=csr_pem,
+                this_host=is_this_host(node),
             )
         except store.TooSoonError as exc:
             raise HTTPException(
@@ -471,7 +481,7 @@ def store_names(node: InfraNode) -> list[str]:
     """The names the machine's own certificate carries: the address the backend reaches it by."""
     from faden_backend.services.machine_tls import store  # noqa: PLC0415
 
-    return store.machine_names(node.host)
+    return store.machine_names(node.host, this_host=is_this_host(node))
 
 
 @router.get(

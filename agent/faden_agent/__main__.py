@@ -23,9 +23,9 @@ from typing import Any
 import psutil
 
 from faden_agent import __version__
-from faden_agent.config import AgentConfig, _default_state_path, _detect_routable_ip
+from faden_agent.config import AgentConfig, _default_model_store_root, _default_state_path, _detect_routable_ip
 from faden_agent.identity import default_agent_id
-from faden_agent import darwin_pf, darwin_service, server_trust, system_updater
+from faden_agent import darwin_pf, darwin_service, model_store, server_trust, system_updater
 from faden_agent.service import NodeAgentService
 from faden_agent.single_instance import AlreadyRunningError, SingleInstanceLock
 
@@ -399,7 +399,7 @@ def _show_config() -> dict[str, str]:
         ("ADVERTISE_HOST", ""),
         ("ADVERTISE_SCHEME", "http"),
         ("ENROLLMENT_TOKEN", ""),
-        ("MODEL_STORE", "/srv/faden/models"),
+        ("MODEL_STORE", _default_model_store_root()),
         ("LOKI_URL", ""),
         ("LOG_LEVEL", "INFO"),
         ("VERIFY_TLS", "true"),
@@ -777,6 +777,47 @@ def _load_env_into_process() -> None:
 
 
 # ── Linux / systemd helpers ──────────────────────────────────────
+
+
+def _settle_model_store() -> Path | None:
+    """Give a new Linux install a model store of its own, in this process's settings.
+
+    Returns the folder when it was chosen just now, for the caller to keep; None when the settings name one already,
+    the machine keeps its old place (``model_store.for_new_install``), or this is not Linux.
+    """
+    key = f"{_ENV_PREFIX}MODEL_STORE"
+    if _IS_WINDOWS or _IS_DARWIN or os.environ.get(key, "").strip():
+        return None
+    import pwd  # noqa: PLC0415
+
+    user, _, home = _resolve_service_user()
+    # Through sudo this process is root and the service is not: its state is in its user's home.
+    states = [Path(os.environ.get(f"{_ENV_PREFIX}STATE_PATH") or _default_state_path())]
+    states.append(Path(home) / ".local" / "share" / SERVICE_NAME / "state.json")
+    chosen = model_store.for_new_install(Path(home), pwd.getpwnam(user).pw_uid, states)
+    if chosen is not None:
+        os.environ[key] = str(chosen)
+    return chosen
+
+
+def _keep_model_store(store: Path) -> None:
+    """Add the store to the settings file, for an agent that ``run`` started without ``join`` or ``start``.
+
+    One line is added and the rest left as it is. When it cannot be written, this run goes back to the old default:
+    the next start would find a machine that has joined and look for its models there.
+    """
+    path = _env_file_path()
+    key = f"{_ENV_PREFIX}MODEL_STORE"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as handle:
+            handle.write(("\n" if text and not text.endswith("\n") else "") + f"{key}={store}\n")
+    except OSError as exc:
+        os.environ.pop(key, None)
+        logging.getLogger(__name__).warning(
+            "Cannot write %s (%s); keeping models in %s", path, exc, _default_model_store_root()
+        )
 
 
 def _require_linux() -> None:
@@ -1450,6 +1491,8 @@ def cmd_join(
     if identity is not None:
         _darwin_join(identity, user, backend, agent_id, host)
         return
+    # Before the join writes the state file, which is what tells an existing install from a new one.
+    own_store = _settle_model_store()
     config = AgentConfig.from_env()
 
     # Already a member? Then this is an upgrade, not a join. Running the same
@@ -1481,6 +1524,8 @@ def cmd_join(
     env[f"{_ENV_PREFIX}BACKEND_URL"] = backend
     env[f"{_ENV_PREFIX}AGENT_ID"] = agent_id
     env[f"{_ENV_PREFIX}HOST"] = host
+    if own_store is not None:
+        env[f"{_ENV_PREFIX}MODEL_STORE"] = str(own_store)
     # An enrollment token left over from a previous attempt is now misleading.
     env.pop(f"{_ENV_PREFIX}ENROLLMENT_TOKEN", None)
     _save_env_file(env)
@@ -1541,6 +1586,7 @@ def cmd_start(user: bool | None = None, ca_file: str | None = None) -> None:
     if ca_file:
         _install_ca_file(ca_file)
     _load_env_into_process()
+    _settle_model_store()  # an install with a token comes here first, one that joined has it already
     env_lines = _collect_env_lines()
 
     if not any(line.startswith(f"{_ENV_PREFIX}BACKEND_URL=") for line in env_lines):
@@ -1825,7 +1871,7 @@ def _cmd_start_darwin(user: bool | None, ca_file: str | None) -> None:
     try:
         darwin_service.activate(
             darwin_service.Runner(), layout, identity, source, _AGENT_VERSION, say=print,
-            packet_filter=_darwin_pf_settings(env),
+            packet_filter=_darwin_pf_settings(env), app=darwin_service.bundled_app(),
         )
     except darwin_service.DarwinServiceError as exc:
         _err(str(exc))
@@ -1900,6 +1946,28 @@ def _print_firewall_advice(layout: darwin_service.Layout) -> None:
         print(f"  {line}" if not line.startswith("  ") else f" {line}")
     for line in mac_status.firewall_advice(status.get("firewall") or {}, binary):
         print(f"  {line}" if not line.startswith("  ") else f" {line}")
+
+
+def cmd_report() -> None:
+    """macOS: print what to attach to a problem report. Sends nothing and writes no file."""
+    if not _IS_DARWIN:
+        _err("report is for macOS. On Linux: faden-agent status, and journalctl -u faden-agent.")
+        sys.exit(2)
+    _require_darwin_root()  # the log and the records are the service account's
+    from faden_agent import report  # noqa: PLC0415
+
+    layout, runner = darwin_service.Layout(), darwin_service.Runner()
+    env = {k: v for k, v in _load_env_file().items() if k.startswith(_ENV_PREFIX)}
+    status = [_packet_filter_line()]
+    job = darwin_service.job_state(runner)
+    if job.pid:
+        from faden_agent.power import IdleSleepGuard  # noqa: PLC0415
+
+        status.append(_sleep_line(*IdleSleepGuard.find_holder(job.pid)))
+    print(report.make(
+        version=_AGENT_VERSION, layout=layout, runner=runner, env=env, status=status,
+        store=Path(env.get(f"{_ENV_PREFIX}MODEL_STORE") or layout.models),
+    ), end="")
 
 
 def cmd_uninstall() -> None:
@@ -2062,13 +2130,13 @@ def _cmd_start_linux(agent_bin: str, env_lines: list[str]) -> None:
     _require_linux()
     sudo = _sudo_prefix()
 
-    svc_user, svc_group, _ = _resolve_service_user()
+    svc_user, svc_group, home_dir = _resolve_service_user()
     service_content = _build_service_content(agent_bin)
     env_content = "\n".join(env_lines) + "\n"
 
-    # Resolve model_store to ensure state/model dirs exist with correct ownership
+    # Resolve the model store to ensure state/model dirs exist with correct ownership
     merged = _effective_env()
-    model_store = merged.get(f"{_ENV_PREFIX}MODEL_STORE", "/srv/faden/models")
+    model_dir = merged.get(f"{_ENV_PREFIX}MODEL_STORE", "/srv/faden/models")
     state_dir = "/var/lib/faden-agent"
 
     tmp_svc = tmp_env = None
@@ -2088,8 +2156,11 @@ def _cmd_start_linux(agent_bin: str, env_lines: list[str]) -> None:
         # Ensure state and model dirs exist with correct ownership
         _run_cmd([*sudo, "mkdir", "-p", state_dir], check=False, quiet=True)
         _run_cmd([*sudo, "chown", f"{svc_user}:{svc_group}", state_dir], check=False, quiet=True)
-        _run_cmd([*sudo, "mkdir", "-p", model_store], check=False, quiet=True)
-        _run_cmd([*sudo, "chown", f"{svc_user}:{svc_group}", model_store], check=False, quiet=True)
+        # Not the agent's own folder: the agent makes that itself. Made by root, the folders above it in the
+        # user's home (~/.cache) would be root's, and closed to every other tool.
+        if Path(model_dir) != model_store.own_store(Path(home_dir)):
+            _run_cmd([*sudo, "mkdir", "-p", model_dir], check=False, quiet=True)
+            _run_cmd([*sudo, "chown", f"{svc_user}:{svc_group}", model_dir], check=False, quiet=True)
 
         # Ensure the service user is in the docker group
         _run_cmd([*sudo, "usermod", "-aG", "docker", svc_user], check=False, quiet=True)
@@ -2344,6 +2415,9 @@ def cmd_run() -> None:
     """Run the agent in the foreground (load env file first)."""
     note = darwin_service.raise_open_file_limit() if _IS_DARWIN else None
     _load_env_into_process()
+    own_store = _settle_model_store()
+    if own_store is not None:
+        _keep_model_store(own_store)
     asyncio.run(_run(note, _clear_old_unpack_folders()))
 
 
@@ -2351,7 +2425,7 @@ def cmd_scan() -> None:
     """Scan and display models in the configured model store."""
     _banner()
     merged = _effective_env()
-    store = merged.get(f"{_ENV_PREFIX}MODEL_STORE", "/srv/faden/models")
+    store = merged.get(f"{_ENV_PREFIX}MODEL_STORE") or _default_model_store_root()
     store_path = Path(store)
 
     _section(f"Model Cache: {store}")
@@ -2496,6 +2570,7 @@ def main() -> None:
     )
     sub.add_parser("stop", help="Stop and remove the background service")
     sub.add_parser("status", help="Show background service status")
+    sub.add_parser("report", help="macOS: print what to attach to a problem report (sends nothing)")
     sub.add_parser(
         "uninstall",
         help="macOS: remove the service, its account, state and logs",
@@ -2532,6 +2607,8 @@ def main() -> None:
         cmd_stop()
     elif args.command == "status":
         cmd_status()
+    elif args.command == "report":
+        cmd_report()
     elif args.command == "uninstall":
         cmd_uninstall()
     elif args.command == "license":

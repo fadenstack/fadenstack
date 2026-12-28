@@ -168,13 +168,18 @@ async def register_model(
 
 @router.post("/scan-local", response_model=HFCacheScanResultDTO)
 async def scan_local_models(
+    host_cache: bool = False,
     user: User = Depends(require_permission("llm.models", "create")),
     llm_service: LLMService = Depends(get_llm_service),
     model_dao: ModelDAO = Depends(),
     artifact_dao: ArtifactDAO = Depends(),
 ) -> HFCacheScanResultDTO:
-    """Scan HF cache directories and auto-import any new models."""
-    imported = await llm_service.auto_import_hf_cache(model_dao, artifact_dao)
+    """Scan HF cache directories and auto-import any new models.
+
+    *host_cache*: also the host's Hugging Face cache. The console asks for it
+    only from the **Scan** button, an administrator's choice.
+    """
+    imported = await llm_service.auto_import_hf_cache(model_dao, artifact_dao, host_cache=host_cache)
     return HFCacheScanResultDTO(
         imported_count=len(imported),
         imported=[ModelDTO.model_validate(m) for m in imported],
