@@ -178,11 +178,10 @@ async def test_the_profile_lists_what_the_server_holds_for_this_agent(
     assert set(listed) == set(tc.SDK_TOOLS), "core's defaults, nothing declared yet"
     assert listed["web_search"] == {"name": "web_search", "class": "read", "open_world": True, "source": "default"}
 
+    # An accepted row counts for nothing in this version (tool_classes.SDK_ACCEPTED_COUNTS): not listed.
     await _accept(db_session, "update_plan", AGENT_ID)
-    await _accept(db_session, "ask_person", OTHER_AGENT_ID)
     listed = {t["name"]: t for t in (await client.get(PROFILE_URL, headers=_headers())).json()["sdk_tools"]}
-    assert listed["update_plan"] == {"name": "update_plan", "class": "read", "open_world": False, "source": "accepted"}
-    assert "ask_person" not in listed, "accepted for another agent"
+    assert set(listed) == set(tc.SDK_TOOLS)
 
 
 @pytest.mark.anyio
@@ -200,8 +199,8 @@ async def test_an_accepted_app_that_starts_declaring_keeps_working_and_only_the_
     """An app on SDK 0.3.7 sends ``sdk_tools``; its manifest's hash changes and nothing else does.
 
     The new manifest is kept as a new row, never refused. The chat keeps every tool it had: core's defaults pass
-    the contract as before. Only ``delegate``, which no default covers, is unknown until an admin accepts it,
-    held back where the agent has a contract, as any tool the contract does not list.
+    the contract as before. A name no default covers (``delegate``, from a client that declares it) stays
+    unknown: held back where the agent has a contract, as any tool the contract does not list.
     """
     first = await client.put(MANIFEST_URL, headers=_headers(), json=MANIFEST)
     updated = await client.put(MANIFEST_URL, headers=_headers(), json={
@@ -228,11 +227,71 @@ async def test_an_accepted_app_that_starts_declaring_keeps_working_and_only_the_
     ]
     assert r.headers["x-faden-held-tools"] == "delegate"
 
-    # Accepted: the contract lets it through; from here the tool mode decides, as for any classified tool.
+    # A row accepting it, inserted by hand, changes nothing in this version: still held back.
     await _accept(db_session, "delegate", AGENT_ID, tool_class="read")
     r = await client.post(URL, headers=_headers(), json=_chat(tools=tools))
     assert r.status_code == 200, r.text
-    assert "delegate" in _names(sent[-1]) and "x-faden-held-tools" not in r.headers
+    assert "delegate" not in _names(sent[-1]) and r.headers["x-faden-held-tools"] == "delegate"
+
+
+#: What SDK 0.3.7 declares (16a9801): only the names it reserves, core's five defaults. Here with looser
+#: proposals than the server's word: web_search not open-world, and find_tool as read where the admin made it write.
+DOTNET_037_DEFAULTS = [
+    {"name": "find_tool", "class": "read", "open_world": False},
+    {"name": "load_skill", "class": "read", "open_world": False},
+    {"name": "read_result", "class": "read", "open_world": False},
+    {"name": "read_skill_resource", "class": "read", "open_world": False},
+    {"name": "web_search", "class": "read", "open_world": False},
+]
+
+
+@pytest.mark.anyio
+async def test_a_declaration_of_the_defaults_keeps_the_servers_class(
+    client: AsyncClient, db_session: AsyncSession, backend: _Backend, manifests: None,  # noqa: F811
+) -> None:
+    """A declaration never sets a class, a looser one included: the server's defaults and the admin's rows decide."""
+    db_session.add(ToolClassification(tenant_id="tenant-a", tool_pattern="find_tool", tool_class="write", priority=10))
+    await db_session.flush()
+    tc.class_rules.invalidate()
+    r = await client.put(MANIFEST_URL, headers=_headers(), json={**MANIFEST, "sdk_tools": DOTNET_037_DEFAULTS})
+    assert r.status_code == 200, r.text
+
+    rules = await tc.class_rules.for_tenant(db_session, "tenant-a")
+    classifier = tc.Classifier(rules=rules, agent_id=AGENT_ID)
+    found = {t["name"]: classifier.classify(t["name"]) for t in DOTNET_037_DEFAULTS}
+    assert (found["find_tool"].tool_class, found["find_tool"].source) == (tc.ToolClass.WRITE, "rule")
+    assert found["web_search"].open_world is True, "the open-world floor holds"
+    assert tc.decide(tc.ToolMode.ASK, found["web_search"]) is tc.Decision.ASK
+    listed = {t["name"]: t for t in (await client.get(PROFILE_URL, headers=_headers())).json()["sdk_tools"]}
+    assert {n: (t["class"], t["source"]) for n, t in listed.items()} == {
+        "find_tool": ("write", "default"), "load_skill": ("read", "default"), "read_result": ("read", "default"),
+        "read_skill_resource": ("read", "default"), "web_search": ("read", "default"),
+    }
+    assert listed["web_search"]["open_world"] is True
+
+
+@pytest.mark.anyio
+async def test_a_custom_client_declaring_delegate_leaves_it_unknown_even_with_an_admin_allow(
+    client: AsyncClient, db_session: AsyncSession, backend: _Backend, manifests: None,  # noqa: F811
+) -> None:
+    """F5, F13: declared, accepted by a hand-made row, and covered by an admin's allow: still unknown, so it asks."""
+    r = await client.put(MANIFEST_URL, headers=_headers(), json={
+        **MANIFEST, "sdk": {"language": "custom", "version": "1.0"},
+        "sdk_tools": [{"name": "delegate", "class": "read", "open_world": False}],
+    })
+    assert r.status_code == 200, r.text
+    await _accept(db_session, "delegate", AGENT_ID, tool_class="read")
+    rules = await tc.class_rules.for_tenant(db_session, "tenant-a")
+    classifier = tc.Classifier(rules=rules, agent_id=AGENT_ID, allows=(tc.AllowRule("rule-1", "delegate"),))
+
+    assert classifier.classify("delegate").tool_class is tc.ToolClass.UNKNOWN
+    assert classifier.allowed_by("delegate") is not None, "the allow matches the name"
+    for mode in (tc.ToolMode.ASK, tc.ToolMode.AUTO):
+        verdict = tc.permit(mode, classifier, "delegate")
+        assert (verdict.decision, verdict.lifted_by) == (tc.Decision.ASK, None), mode
+    assert tc.accepted_sdk_tools(rules, AGENT_ID) == frozenset()
+    shaped, held = apply_agent(_profile(host_tool_contract=()), {"messages": [], "tools": [_tool("delegate")]})
+    assert (_names(shaped), held) == (["delegate"], []), "offered without a contract, and it asks"
 
 
 def test_without_a_contract_the_new_name_is_offered_and_asks() -> None:

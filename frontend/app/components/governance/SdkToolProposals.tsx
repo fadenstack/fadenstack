@@ -122,15 +122,24 @@ export function SdkToolProposals({ onAccepted }: { onAccepted?: () => void }) {
       label: t("common.actions"),
       align: "right",
       hideable: false,
-      render: (r) =>
-        r.declared ? (
+      render: (r) => {
+        if (!r.declared) return null;
+        if (!r.acceptable) {
+          return (
+            <Tooltip title={t("governance.classes.sdk_not_acceptable_help")}>
+              <Chip size="small" variant="outlined" label={t("governance.classes.sdk_not_acceptable")} />
+            </Tooltip>
+          );
+        }
+        return (
           <Button
             size="small"
             onClick={() => setAccepting({ tool: r, fields: acceptOf(r) })}
           >
             {t("governance.classes.sdk_accept")}
           </Button>
-        ) : null,
+        );
+      },
     },
   ];
 

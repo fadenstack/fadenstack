@@ -260,6 +260,15 @@ SDK_TOOL_NAMES = frozenset({*SDK_TOOLS, SDK_RUN_SKILL_SCRIPT})
 #: version; it never changes an earlier one (the 0.7.5 migration seeds version 1 as written there).
 DEFAULTS: Mapping[int, Mapping[str, tuple[ToolClass, bool]]] = MappingProxyType({1: SDK_TOOLS})
 DEFAULTS_VERSION = max(DEFAULTS)
+#: Whether an SDK tool an admin accepted (``origin`` ``sdk``, :meth:`Classifier.accepted`) counts. Not in
+#: 0.7.5: an accept binds a class to a name, and the gateway cannot yet tell which client's tool carries the
+#: name in a request. An app's tool or a local MCP server's may carry the same name as an SDK's tool
+#: (``delegate``, say): the accepted class would reach that tool too, and a destructive tool so named would
+#: run unasked as a write tool, where as unknown it asks. So every such row is ignored, and the console
+#: accepts none (deny by default; ASVS 5.0 V8.3.1: the gateway decides, never what a client claims). Core's
+#: defaults are not affected. The mechanism stays for the release that ties each request to the manifest of
+#: the client that sends it.
+SDK_ACCEPTED_COUNTS = False
 #: Tools that reach outside whatever any row or contract says: the query of the SDKs' web search leaves the
 #: organisation (sdk/51 F06). A code floor, not data: deleting or changing the default row does not lift it.
 OPEN_WORLD_FLOOR = frozenset({SDK_WEB_SEARCH})
@@ -322,7 +331,7 @@ class Classifier:
     3. the agent's host tool contract (``risk``);
     4. an SDK's tool an admin accepted for this agent (``origin`` ``sdk``, :attr:`agent_id`, the exact name):
        an SDK's declaration is a proposal until then, and another agent's call or a renamed tool stays
-       unknown;
+       unknown. Off in 0.7.5 (:data:`SDK_ACCEPTED_COUNTS`): every such row is ignored;
     5. core's default for the SDKs' own tools (``origin`` ``default``, the exact name), where
        :data:`SDK_TOOLS` stood before 0.7.5, so a tenant's seeded defaults give every tool the class it had;
     6. else ``unknown``.
@@ -355,8 +364,11 @@ class Classifier:
         return replace(found, approval=approval) if approval else found
 
     def accepted(self, name: str) -> ClassRule | None:
-        """The SDK tool *name* an admin accepted for this request's agent (step 4); ``None`` without one."""
-        if self.agent_id is None:
+        """The SDK tool *name* an admin accepted for this request's agent (step 4); ``None`` without one.
+
+        Always ``None`` while :data:`SDK_ACCEPTED_COUNTS` is off: a row inserted by hand changes nothing.
+        """
+        if not SDK_ACCEPTED_COUNTS or self.agent_id is None:
             return None
         return next((
             r for r in self.rules if r.origin == "sdk" and r.agent_id == self.agent_id and r.pattern == name
@@ -505,8 +517,11 @@ SDK_TOOLS_DECLARE_FEATURE = "sdk_tools.declare"
 
 
 def accepted_sdk_tools(rules: Iterable[ClassRule], agent_id: str | None) -> frozenset[str]:
-    """The SDK tools an admin accepted for *agent_id*: the agent's contract does not hold them back."""
-    if agent_id is None:
+    """The SDK tools an admin accepted for *agent_id*: the agent's contract does not hold them back.
+
+    None while :data:`SDK_ACCEPTED_COUNTS` is off, as :meth:`Classifier.accepted`.
+    """
+    if not SDK_ACCEPTED_COUNTS or agent_id is None:
         return frozenset()
     return frozenset(r.pattern for r in rules if r.origin == "sdk" and r.agent_id == agent_id)
 

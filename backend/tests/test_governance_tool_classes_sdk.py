@@ -21,6 +21,7 @@ from starlette import status
 
 from faden_backend.db.models.containers import AuditEvent
 from faden_backend.db.models.users import User, current_active_user
+from faden_backend.services.agents import sdk_tools
 
 #: The gateway's tables, as its migrations leave them (t00lc1a55 + t00ld3f5; the manifest's columns used here).
 _CLASS_TABLE = """
@@ -199,10 +200,34 @@ async def test_a_bad_pattern_is_refused(
     assert r.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, r.text
 
 
-async def test_an_sdk_tool_is_accepted_only_when_declared_and_then_for_its_agent(
-    client: AsyncClient, gateway_db: AsyncSession, admin: User,
+@pytest.mark.parametrize("name", ["delegate", "update_plan", "web_search"])
+async def test_no_sdk_tool_can_be_accepted_in_this_version(
+    client: AsyncClient, gateway_db: AsyncSession, admin: User, name: str,
 ) -> None:
-    """F1, F9: nothing to accept without a declaration; accepted, bound to the agent and the exact name."""
+    """F13: another tool may carry the name; the refusal names the rule, and the proposal stays listed."""
+    listed = (await client.get("/api/admin/governance/tool-classes")).json()["data"]  # seeds the defaults
+    web_search = next(r for r in listed if r["tool_pattern"] == "web_search")
+    await client.delete(f"/api/admin/governance/tool-classes/{web_search['id']}")  # so web_search is proposed
+    await _declare(gateway_db, {"name": name, "class": "read", "open_world": False})
+    [proposal] = (await client.get("/api/admin/governance/sdk-tools")).json()["data"]
+    assert (proposal["name"], proposal["status"], proposal["acceptable"]) == (name, "proposed", False)
+
+    r = await client.post(
+        "/api/admin/governance/sdk-tools/accept",
+        json={"agent_id": AGENT, "name": name, "tool_class": "read", "open_world": False},
+    )
+    assert r.status_code == status.HTTP_409_CONFLICT, r.text
+    assert r.json()["detail"] == sdk_tools.ACCEPT_REFUSED
+    assert "may carry the same name" in r.json()["detail"]
+    rows = await gateway_db.execute(text("SELECT count(*) FROM llm_gateway_tool_classification WHERE origin = 'sdk'"))
+    assert rows.scalar_one() == 0
+
+
+async def test_an_sdk_tool_is_accepted_only_when_declared_and_then_for_its_agent(
+    client: AsyncClient, gateway_db: AsyncSession, admin: User, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F1, F9, the mechanism kept for later: nothing to accept without a declaration; then bound to agent and name."""
+    monkeypatch.setattr(sdk_tools, "ACCEPTING", True)
     body = {"agent_id": AGENT, "name": "update_plan", "tool_class": "read", "open_world": False}
     r = await client.post("/api/admin/governance/sdk-tools/accept", json=body)
     assert r.status_code == status.HTTP_409_CONFLICT, r.text
@@ -251,8 +276,9 @@ async def test_a_declared_default_is_a_proposal_only_once_deleted(
 
 
 async def test_an_accepted_sdk_tool_keeps_its_name(
-    client: AsyncClient, gateway_db: AsyncSession, admin: User,
+    client: AsyncClient, gateway_db: AsyncSession, admin: User, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(sdk_tools, "ACCEPTING", True)
     await _declare(gateway_db, UPDATE_PLAN)
     accepted = (await client.post("/api/admin/governance/sdk-tools/accept",
                                   json={"agent_id": AGENT, "name": "update_plan", "tool_class": "read"})).json()

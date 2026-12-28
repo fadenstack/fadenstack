@@ -26,6 +26,7 @@ const PROPOSED: SdkTool = {
   declared_open_world: false,
   variants_disagree: false,
   declared: true,
+  acceptable: true,
   declared_by: ["fadenstack-ts/0.3.6"],
   apps: ["office"],
   description: "Inserts a table into the document.",
@@ -88,6 +89,15 @@ describe("SdkToolProposals", () => {
     );
     await waitFor(() => expect(onAccepted).toHaveBeenCalled());
     expect(api.sdkTools).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers no accept where none is possible, and says why", async () => {
+    api.sdkTools.mockResolvedValue([{ ...PROPOSED, name: "delegate", acceptable: false }]);
+    renderPage(<SdkToolProposals />);
+
+    const row = (await screen.findByText("delegate")).closest("tr")!;
+    expect(within(row).getByText("Stays unclassified")).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "Accept" })).not.toBeInTheDocument();
   });
 
   it("flags a tool whose app version's manifests disagree, showing the stricter class", async () => {

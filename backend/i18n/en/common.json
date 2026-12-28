@@ -5060,7 +5060,7 @@
       "edit_default_note": "Saving makes this your rule. It then comes before the agent's contract.",
       "agent": "Agent",
       "sdk_title": "Tools the SDKs propose",
-      "sdk_description": "An SDK's own tools change nothing until you accept them for an agent. Until then they are unclassified.",
+      "sdk_description": "What the SDKs propose for their own tools. In this version none can be accepted, because an app's tool or a local MCP server's tool may carry the same name. A proposed tool stays unclassified and asks before it runs.",
       "sdk_empty": "No app has proposed SDK tools.",
       "sdk_tool": "Tool",
       "sdk_declared_class": "Proposed class",
@@ -5074,7 +5074,9 @@
       "sdk_accept_help": "The class you pick counts for this agent and this exact name. A renamed tool is unclassified again.",
       "sdk_lower_warning": "This class is lower than the SDK proposes.",
       "sdk_variants_disagree": "Apps disagree",
-      "sdk_variants_disagree_help": "This app version's manifests propose different classes or reach for this tool. The stricter one is shown."
+      "sdk_variants_disagree_help": "This app version's manifests propose different classes or reach for this tool. The stricter one is shown.",
+      "sdk_not_acceptable": "Stays unclassified",
+      "sdk_not_acceptable_help": "No SDK tool can be accepted in this version. An app's tool or a local MCP server's tool may carry the same name, and the class would reach it too. The tool asks before it runs."
     },
     "decisions": {
       "title": "Decisions",

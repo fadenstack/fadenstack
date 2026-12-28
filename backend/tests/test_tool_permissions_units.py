@@ -77,6 +77,7 @@ def test_declared_tools_are_proposals_until_accepted() -> None:
     reviewed = sdk_tools.review([_manifest("a1", {"name": "update_plan", "class": "read"})], [])
     [tool] = reviewed
     assert (tool.agent_id, tool.name, tool.status, tool.declared_class) == ("a1", "update_plan", "proposed", "read")
+    assert tool.acceptable is False, "no SDK tool can be accepted in this version (sdk_tools.ACCEPTING)"
     assert tool.declared_by == ["dotnet 0.3.8"]
     assert tool.accepted_id is None
 

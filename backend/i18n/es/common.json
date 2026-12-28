@@ -5062,7 +5062,7 @@
       "edit_default_note": "Al guardar, pasa a ser su regla. Entonces se aplica antes que el contrato del agente.",
       "agent": "Agente",
       "sdk_title": "Herramientas que proponen los SDK",
-      "sdk_description": "Las herramientas propias de un SDK no cambian nada hasta que las acepte para un agente. Hasta entonces no están clasificadas.",
+      "sdk_description": "Lo que los SDK proponen para sus propias herramientas. En esta versión no se puede aceptar ninguna, porque una herramienta de una app o de un servidor MCP local puede llevar el mismo nombre. Una herramienta propuesta sigue sin clasificar y pregunta antes de ejecutarse.",
       "sdk_empty": "Ninguna aplicación ha propuesto herramientas de SDK.",
       "sdk_tool": "Herramienta",
       "sdk_declared_class": "Clase propuesta",
@@ -5076,7 +5076,9 @@
       "sdk_accept_help": "La clase elegida vale para este agente y este nombre exacto. Una herramienta renombrada vuelve a quedar sin clasificar.",
       "sdk_lower_warning": "Esta clase es inferior a la que propone el SDK.",
       "sdk_variants_disagree": "Apps en desacuerdo",
-      "sdk_variants_disagree_help": "Los manifiestos de esta versión de la app proponen clases o alcances distintos para esta herramienta. Se muestra el más estricto."
+      "sdk_variants_disagree_help": "Los manifiestos de esta versión de la app proponen clases o alcances distintos para esta herramienta. Se muestra el más estricto.",
+      "sdk_not_acceptable": "Sigue sin clasificar",
+      "sdk_not_acceptable_help": "En esta versión no se puede aceptar ninguna herramienta de SDK. Una herramienta de una app o de un servidor MCP local puede llevar el mismo nombre, y la clase también se le aplicaría. La herramienta pregunta antes de ejecutarse."
     },
     "decisions": {
       "title": "Decisiones",

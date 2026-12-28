@@ -35,6 +35,18 @@ from typing import Any, Literal
 
 #: Manifests seen within this long count as current (as for the app review).
 CURRENT_DAYS = 90
+#: Whether an admin can accept an SDK tool. Not in 0.7.5: an accept binds a class to a tool name, and an
+#: app's tool or a local MCP server's tool may carry the same name as an SDK's own tool (``delegate``, say).
+#: The class would reach that tool too: a destructive tool so named would run unasked as a write tool, where
+#: as unknown it asks. The gateway ignores every accepted row as well (``tool_classes.SDK_ACCEPTED_COUNTS``).
+#: Deny by default, ASVS 5.0 V8.3.1. The proposals stay listed, so an admin sees what the SDKs bring.
+ACCEPTING = False
+#: Why an accept is refused while :data:`ACCEPTING` is off: the rule, as the console shows it.
+ACCEPT_REFUSED = (
+    "No SDK tool can be accepted in this version. An app's tool or a local MCP server's tool may carry the "
+    "same name, and the accepted class would reach that tool too. The tool stays unclassified, so it asks "
+    "before it runs."
+)
 _RISK = {"unknown": -1, "read": 0, "write": 1, "destructive": 2}
 
 #: The current app manifests of one tenant, which may declare SDK tools, newest first (gateway database).
@@ -61,6 +73,8 @@ class SdkTool:
     #: The current manifests disagree on its class or open-world mark: the stricter one is shown.
     variants_disagree: bool = False
     declared: bool = False
+    #: Whether an admin can accept it: only while :data:`ACCEPTING` is on, and only a declared tool.
+    acceptable: bool = False
     declared_by: list[str] = field(default_factory=list)
     apps: list[str] = field(default_factory=list)
     description: str | None = None
@@ -129,6 +143,7 @@ def review(
             key = (str(row["agent_id"]), name)
             tool = found.setdefault(key, SdkTool(agent_id=key[0], name=name))
             tool.declared = True
+            tool.acceptable = ACCEPTING
             proposed = str(declared.get("class") or "unknown")
             open_world = declared.get("open_world") is True
             said.setdefault(key, []).append((row["first_seen_at"], proposed, open_world))

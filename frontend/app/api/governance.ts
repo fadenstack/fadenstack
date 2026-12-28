@@ -84,6 +84,8 @@ export interface SdkTool {
   variants_disagree: boolean;
   /** Whether a current app declares it (an accepted tool no app declares any more is listed too). */
   declared: boolean;
+  /** Whether an admin can accept it. Never in 0.7.5: another tool may carry the same name. */
+  acceptable: boolean;
   declared_by: string[];
   apps: string[];
   description: string | null;

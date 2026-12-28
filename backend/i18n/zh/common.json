@@ -5062,7 +5062,7 @@
       "edit_default_note": "保存后，这将成为您的规则，并优先于代理的约定。",
       "agent": "代理",
       "sdk_title": "SDK 提议的工具",
-      "sdk_description": "SDK 自带的工具在您为某个代理接受之前不会产生任何作用。在此之前，它们未分类。",
+      "sdk_description": "SDK 为其自身工具提出的建议。此版本中无法接受任何建议，因为应用的工具或本地 MCP 服务器的工具可能使用相同的名称。被提议的工具仍未分类，运行前会先询问。",
       "sdk_empty": "没有应用提议 SDK 工具。",
       "sdk_tool": "工具",
       "sdk_declared_class": "提议的类别",
@@ -5076,7 +5076,9 @@
       "sdk_accept_help": "您选择的类别仅适用于此代理和这个确切名称。重命名后的工具将再次变为未分类。",
       "sdk_lower_warning": "此类别低于 SDK 提议的类别。",
       "sdk_variants_disagree": "应用意见不一",
-      "sdk_variants_disagree_help": "此应用版本的清单为该工具提出了不同的类别或范围。显示的是更严格的一个。"
+      "sdk_variants_disagree_help": "此应用版本的清单为该工具提出了不同的类别或范围。显示的是更严格的一个。",
+      "sdk_not_acceptable": "仍未分类",
+      "sdk_not_acceptable_help": "此版本中无法接受任何 SDK 工具。应用的工具或本地 MCP 服务器的工具可能使用相同的名称，该类别也会作用于它。该工具运行前会先询问。"
     },
     "decisions": {
       "title": "决定",

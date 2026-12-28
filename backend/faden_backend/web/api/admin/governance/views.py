@@ -431,7 +431,11 @@ async def accept_sdk_tool(
     The gateway gives the tool that class for that agent from then on (at most 30 s later on every worker); a
     renamed tool, or the same name in another agent, stays unknown. Accepting it again changes the class.
     Only a tool a current app declares can be accepted. Withdraw it by deleting its row (tool classes).
+
+    Refused in 0.7.5, whatever the name (``sdk_tools.ACCEPTING``): another tool may carry the name.
     """
+    if not sdk_tools.ACCEPTING:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=sdk_tools.ACCEPT_REFUSED)
     async with _gateway(request)() as db:
         reviewed = await _sdk_review(db, body.tenant_id)
         declared = sdk_tools.declared_by_current_app(reviewed, body.agent_id, body.name)

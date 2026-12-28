@@ -5062,7 +5062,7 @@
       "edit_default_note": "En enregistrant, cette règle devient la vôtre. Elle passe alors avant le contrat de l'agent.",
       "agent": "Agent",
       "sdk_title": "Outils proposés par les SDK",
-      "sdk_description": "Les outils propres à un SDK ne changent rien tant que vous ne les acceptez pas pour un agent. D'ici là, ils ne sont pas classés.",
+      "sdk_description": "Ce que les SDK proposent pour leurs propres outils. Dans cette version, aucun ne peut être accepté, car un outil d'une app ou d'un serveur MCP local peut porter le même nom. Un outil proposé reste non classé et demande avant de s'exécuter.",
       "sdk_empty": "Aucune application n'a proposé d'outils de SDK.",
       "sdk_tool": "Outil",
       "sdk_declared_class": "Classe proposée",
@@ -5076,7 +5076,9 @@
       "sdk_accept_help": "La classe choisie vaut pour cet agent et ce nom exact. Un outil renommé n'est de nouveau pas classé.",
       "sdk_lower_warning": "Cette classe est inférieure à celle que propose le SDK.",
       "sdk_variants_disagree": "Apps en désaccord",
-      "sdk_variants_disagree_help": "Les manifestes de cette version de l'app proposent des classes ou des portées différentes pour cet outil. La plus stricte est affichée."
+      "sdk_variants_disagree_help": "Les manifestes de cette version de l'app proposent des classes ou des portées différentes pour cet outil. La plus stricte est affichée.",
+      "sdk_not_acceptable": "Reste non classé",
+      "sdk_not_acceptable_help": "Aucun outil de SDK ne peut être accepté dans cette version. Un outil d'une app ou d'un serveur MCP local peut porter le même nom, et la classe s'appliquerait aussi à lui. L'outil demande avant de s'exécuter."
     },
     "decisions": {
       "title": "Décisions",

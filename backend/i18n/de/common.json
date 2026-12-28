@@ -5062,7 +5062,7 @@
       "edit_default_note": "Beim Speichern wird dies Ihre Regel. Sie gilt dann vor dem Vertrag des Agenten.",
       "agent": "Agent",
       "sdk_title": "Von SDKs vorgeschlagene Werkzeuge",
-      "sdk_description": "Die eigenen Werkzeuge eines SDK ändern nichts, bis Sie sie für einen Agenten übernehmen. Bis dahin sind sie nicht eingestuft.",
+      "sdk_description": "Was die SDKs für ihre eigenen Tools vorschlagen. In dieser Version lässt sich keines übernehmen, denn ein Tool einer App oder eines lokalen MCP-Servers kann denselben Namen tragen. Ein vorgeschlagenes Tool bleibt nicht eingestuft und fragt, bevor es läuft.",
       "sdk_empty": "Keine App hat SDK-Werkzeuge vorgeschlagen.",
       "sdk_tool": "Werkzeug",
       "sdk_declared_class": "Vorgeschlagene Klasse",
@@ -5076,7 +5076,9 @@
       "sdk_accept_help": "Die gewählte Klasse gilt für diesen Agenten und genau diesen Namen. Ein umbenanntes Werkzeug ist wieder nicht eingestuft.",
       "sdk_lower_warning": "Diese Klasse ist niedriger, als das SDK vorschlägt.",
       "sdk_variants_disagree": "Apps uneinig",
-      "sdk_variants_disagree_help": "Die Manifeste dieser App-Version schlagen für dieses Tool verschiedene Klassen oder Reichweiten vor. Angezeigt wird die strengere."
+      "sdk_variants_disagree_help": "Die Manifeste dieser App-Version schlagen für dieses Tool verschiedene Klassen oder Reichweiten vor. Angezeigt wird die strengere.",
+      "sdk_not_acceptable": "Bleibt nicht eingestuft",
+      "sdk_not_acceptable_help": "In dieser Version lässt sich kein SDK-Tool übernehmen. Ein Tool einer App oder eines lokalen MCP-Servers kann denselben Namen tragen, und die Klasse würde auch dafür gelten. Das Tool fragt, bevor es läuft."
     },
     "decisions": {
       "title": "Entscheidungen",

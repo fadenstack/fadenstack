@@ -251,7 +251,9 @@ async def test_a_rule_that_asks_about_the_tool_is_recorded_and_its_call_is_asked
     r = await client.post(AGENT_ROUTE, json=_ask(_tools(*NAMES), stream=True), headers=_as(mode="auto", events=True))
     assert r.status_code == 200, r.text
     [mark] = _marks(_faden(r.text))
-    assert (mark["message"], mark["rule"], mark["decisionId"] is not None) == ("Page changes need your OK.", True, True)
+    # The reason names the rule (F12).
+    said = 'Page changes need your OK. (rule "update_page", set by your administrator)'
+    assert (mark["message"], mark["rule"], mark["decisionId"] is not None) == (said, True, True)
 
 
 class _NeedsAPage:

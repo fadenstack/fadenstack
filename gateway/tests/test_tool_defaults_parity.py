@@ -122,8 +122,18 @@ def test_the_defaults_cover_a_name_until_deleted_also_when_edited() -> None:
     assert not tc.Classifier(rules=_seeded_rows((tc.ClassRule("find_*", "read"),))).covers("update_plan")
 
 
-def test_an_accepted_sdk_tool_counts_for_its_agent_and_name_only() -> None:
-    """F1, F9: bound to the agent and the exact name; a declaration alone, another agent or a rename: unknown."""
+def test_an_accepted_sdk_tool_counts_for_nothing_in_this_version() -> None:
+    """F1, F13: an ``sdk`` row, inserted by hand, classifies nothing: another tool may carry the name."""
+    rows = _seeded_rows((tc.ClassRule("delegate", "write", False, "sdk", "agent-1"),))
+    found = tc.Classifier(rules=rows, agent_id="agent-1").classify("delegate")
+    assert (found.tool_class, found.source) == (C.UNKNOWN, "none")
+    assert tc.accepted_sdk_tools(rows, "agent-1") == frozenset()
+    assert "delegate" not in {t["name"] for t in tc.sdk_tools_of(tc.Classifier(rules=rows, agent_id="agent-1"))}
+
+
+def test_an_accepted_sdk_tool_counts_for_its_agent_and_name_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """F1, F9, the mechanism kept for later: bound to the agent and the exact name; else unknown."""
+    monkeypatch.setattr(tc, "SDK_ACCEPTED_COUNTS", True)
     accepted = tc.ClassRule("update_plan", "read", False, "sdk", "agent-1")
     rows = _seeded_rows((accepted,))
     mine = tc.Classifier(rules=rows, agent_id="agent-1").classify("update_plan")
