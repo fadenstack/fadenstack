@@ -5032,6 +5032,7 @@
       "allow_help": "Lässt ein lesendes oder schreibendes Tool ohne die Frage des Tool-Modus laufen. Ein zerstörendes oder nicht eingestuftes Tool fragt weiter.",
       "allow_open_world_note": "Bei einem Tool, das über Ihre Organisation hinausreicht, etwa der Websuche, heißt „Erlauben“: Es läuft ohne Nachfrage, auch im Modus „Fragen“. Was es sendet, verlässt Ihre Organisation dann ohne Rückfrage.",
       "allow_every_tool": "Eine Erlaubnis nennt die Tools, für die sie gilt: Das Muster beginnt mit mindestens 3 Zeichen vor einem * (web_search, mcp.github.*).",
+      "allow_every_server": "Eine Erlaubnis für MCP-Tools nennt den Server vor einem * (mcp.github.*, nicht mcp.*).",
       "agent": "Agent",
       "agent_help": "Leer lassen für jeden Agenten und Chat, oder die Adresse oder ID eines Agenten eingeben.",
       "every_agent": "Jeder Agent",

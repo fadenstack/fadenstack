@@ -5032,6 +5032,7 @@
       "allow_help": "Deja que una herramienta de lectura o escritura se ejecute sin la pregunta del modo de herramientas. Una herramienta destructiva o sin clasificar sigue preguntando.",
       "allow_open_world_note": "Para una herramienta que sale de su organización, como la búsqueda web, «Permitir» significa que se ejecuta sin preguntar, también en el modo «Preguntar». Lo que envía sale entonces de su organización sin pregunta.",
       "allow_every_tool": "Un permiso nombra las herramientas a las que se aplica: el patrón empieza con al menos 3 caracteres antes de cualquier * (web_search, mcp.github.*).",
+      "allow_every_server": "Un permiso para herramientas MCP nombra el servidor antes de cualquier * (mcp.github.*, no mcp.*).",
       "agent": "Agente",
       "agent_help": "Déjelo vacío para cada agente y chat, o escriba la dirección o el ID de un agente.",
       "every_agent": "Cada agente",

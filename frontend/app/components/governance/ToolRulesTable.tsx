@@ -33,11 +33,21 @@ const ACTION_COLOR: Record<ToolRuleAction, ChipProps["color"]> = {
 
 /** The characters an allow's pattern starts with before any *, at least (the server's `ALLOW_PREFIX_MIN`). */
 const ALLOW_PREFIX_MIN = 3;
+/** What every MCP tool's name starts with: `mcp.<server>.<tool>` (the server's `MCP_PREFIX`). */
+const MCP_PREFIX = "mcp.";
 
-/** Whether an allow's pattern matches nearly every tool (`*`, `*_*`, `we*`), which the server refuses. */
-const tooWide = (pattern: string) => {
+/**
+ * Why an allow's pattern spans too many tools, as the server refuses it; `null` when it names its tools.
+ * `every_tool`: fewer than `ALLOW_PREFIX_MIN` characters before a * (`*`, `*_*`, `we*`). `every_server`: MCP
+ * tools without the whole server name before a * (`mcp*`, `mcp.*`, `mcp.git*`), while `mcp.github.*` passes.
+ */
+const tooWide = (pattern: string): "every_tool" | "every_server" | null => {
   const trimmed = pattern.trim();
-  return trimmed !== "" && trimmed.split("*", 1)[0].length < ALLOW_PREFIX_MIN;
+  if (!trimmed.includes("*")) return null;
+  const fixed = trimmed.split("*", 1)[0];
+  if (fixed.length < ALLOW_PREFIX_MIN) return "every_tool";
+  const server = fixed.startsWith(MCP_PREFIX) ? fixed.slice(MCP_PREFIX.length) : null;
+  return MCP_PREFIX.startsWith(fixed) || (server !== null && server.indexOf(".") <= 0) ? "every_server" : null;
 };
 
 const BLANK: ToolRuleFields = {
@@ -63,7 +73,7 @@ const fieldsOf = ({
 }: ToolRule): ToolRuleFields => ({ name, tool_pattern, action, message, category, priority, enabled, agent_id });
 
 const valid = (f: ToolRuleFields) =>
-  !(f.action === "allow" && tooWide(f.tool_pattern)) &&
+  !(f.action === "allow" && tooWide(f.tool_pattern) !== null) &&
   Boolean(f.name.trim() && f.tool_pattern.trim() && f.message.trim());
 
 export function ToolRuleActionChip({ action }: { action: ToolRuleAction }) {
@@ -75,7 +85,7 @@ function ToolRuleForm({ value, onChange }: RuleFormProps<ToolRuleFields>) {
   const { t } = useTranslation();
   const set = <K extends keyof ToolRuleFields>(key: K, v: ToolRuleFields[K]) => onChange({ ...value, [key]: v });
   const allow = value.action === "allow";
-  const everyTool = allow && tooWide(value.tool_pattern);
+  const wide = allow ? tooWide(value.tool_pattern) : null;
   return (
     <>
       <TextField label={t("governance.rules.name")} value={value.name} required autoFocus onChange={(e) => set("name", e.target.value)} />
@@ -83,8 +93,8 @@ function ToolRuleForm({ value, onChange }: RuleFormProps<ToolRuleFields>) {
         label={t("governance.pattern")}
         value={value.tool_pattern}
         required
-        error={everyTool}
-        helperText={everyTool ? t("governance.rules.allow_every_tool") : t("governance.pattern_help")}
+        error={wide !== null}
+        helperText={wide !== null ? t(`governance.rules.allow_${wide}`) : t("governance.pattern_help")}
         slotProps={{ htmlInput: { style: { fontFamily: "monospace" } } }}
         onChange={(e) => set("tool_pattern", e.target.value)}
       />

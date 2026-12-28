@@ -151,6 +151,17 @@ describe("GovernancePage", () => {
       expect(within(dialog).getByText(/at least 3 characters before any \*/)).toBeInTheDocument();
       expect(save).toBeDisabled();
     }
+    // F10: an allow for MCP tools names the server; "mcp.*" would cover every server's tools.
+    for (const wide of ["mcp*", "mcp.*", "mcp.git*"]) {
+      await userEvent.clear(pattern);
+      await userEvent.type(pattern, wide);
+      expect(within(dialog).getByText(/names the server before any \*/)).toBeInTheDocument();
+      expect(save).toBeDisabled();
+    }
+    await userEvent.clear(pattern);
+    await userEvent.type(pattern, "mcp.github.*");
+    expect(within(dialog).queryByText(/names the server before any \*/)).not.toBeInTheDocument();
+    expect(save).toBeEnabled();
 
     await userEvent.clear(pattern);
     await userEvent.type(pattern, "web_search");

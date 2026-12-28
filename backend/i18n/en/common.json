@@ -5030,6 +5030,7 @@
       "allow_help": "Lets a read or write tool run without the tool mode's question. A destructive or unclassified tool still asks.",
       "allow_open_world_note": "For a tool that reaches outside your organisation, such as web search, Allow means it runs without asking, also in the Ask mode. What it sends then leaves your organisation without a question.",
       "allow_every_tool": "An allow names the tools it is for: the pattern starts with at least 3 characters before any * (web_search, mcp.github.*).",
+      "allow_every_server": "An allow for MCP tools names the server before any * (mcp.github.*, not mcp.*).",
       "agent": "Agent",
       "agent_help": "Leave empty for every agent and chat, or enter one agent's address or ID.",
       "every_agent": "Every agent",

@@ -5032,6 +5032,7 @@
       "allow_help": "Laisse un outil de lecture ou d'écriture s'exécuter sans la question du mode d'outils. Un outil destructif ou non classé demande toujours.",
       "allow_open_world_note": "Pour un outil qui sort de votre organisation, comme la recherche web, « Autoriser » signifie qu'il s'exécute sans demander, aussi en mode « Demander ». Ce qu'il envoie quitte alors votre organisation sans question.",
       "allow_every_tool": "Une autorisation nomme les outils qu'elle vise : le motif commence par au moins 3 caractères avant tout * (web_search, mcp.github.*).",
+      "allow_every_server": "Une autorisation pour des outils MCP nomme le serveur avant tout * (mcp.github.*, pas mcp.*).",
       "agent": "Agent",
       "agent_help": "Laisser vide pour chaque agent et chaque chat, ou saisir l'adresse ou l'ID d'un agent.",
       "every_agent": "Chaque agent",
