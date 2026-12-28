@@ -282,7 +282,8 @@ as **read** or **write**. A fifth mode, [Bypass](#bypass), is off unless you all
 Fadenstack's own tools (the knowledge base search, the time, the tool search) are read tools.
 So is `find_tool`, the search the agent SDKs bring when an agent allows **Local MCP servers** (see
 [Agents](agents.md)): it only finds the tools of the MCP servers on the person's computer and switches them on for the
-chat. Each tool it finds is unclassified and asks first, every time.
+chat. Each tool it finds is unclassified: outside [Bypass](#bypass) it asks before each call, and **Read only** does not
+offer it.
 
 The agent SDKs keep six tool names for their own tools. Five of them have a class by default, unless the agent's
 **Host tools** say otherwise. Each default is a row in **Tool classes**: a class you set there comes before the
