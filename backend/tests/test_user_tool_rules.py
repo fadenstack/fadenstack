@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette import status
 
@@ -17,7 +18,7 @@ from faden_backend.db.dao import audit_dao
 from faden_backend.db.models.agents import Agent, AgentMember
 from faden_backend.db.models.containers import AuditEvent
 from faden_backend.db.models.users import User, current_active_user
-from tests.test_governance_tool_rules import RULE_TABLE, commits_of
+from tests.test_governance_tool_rules import RULE_TABLE, commits_of, failing_commits
 
 URL = "/api/users/me/tool-rules"
 
@@ -146,6 +147,31 @@ async def test_a_persons_rule_is_not_committed_without_its_audit_entry(
     with pytest.raises(RuntimeError):
         await client.delete(f"{URL}/{mine['id']}")
     assert committed == []
+
+
+async def test_a_persons_rule_whose_commit_failed_is_on_file_as_failed(
+    client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, person: User,
+) -> None:
+    """F11, as for the admins' rules: after a failed commit the rule is read back, and the trail says what holds."""
+    failing_commits(fastapi_app)
+    kept = await client.post(URL, json={"tool_pattern": "web_*", "action": "deny"})
+    assert kept.status_code == status.HTTP_201_CREATED, "the commit's answer was lost; the rule holds"
+
+    async def undo(session: AsyncSession) -> None:
+        await session.execute(text("DELETE FROM llm_gateway_tool_rule WHERE tool_pattern = 'send_*'"))
+
+    failing_commits(fastapi_app, undo)
+    with pytest.raises(OperationalError):
+        await client.post(URL, json={"tool_pattern": "send_*", "action": "deny"})
+    rows = await gateway_db.execute(
+        select(AuditEvent.action, AuditEvent.result)
+        .where(AuditEvent.action.startswith("governance.user_tool_rule.")).order_by(AuditEvent.seq),
+    )
+    assert [(a, str(r)) for a, r in rows] == [
+        ("governance.user_tool_rule.create", "allow"),
+        ("governance.user_tool_rule.create", "allow"),
+        ("governance.user_tool_rule.create.failed", "deny"),
+    ]
 
 
 async def test_an_admins_rule_is_not_a_persons_to_remove(

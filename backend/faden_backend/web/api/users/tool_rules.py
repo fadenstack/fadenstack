@@ -6,15 +6,17 @@ person's rules with the tenant's on every call (``governance.ToolRules.for_tenan
 the next call. Who it is for comes from the sign-in, never from the request (ASVS 5.0 V8.2.1); each change
 is audited (ASVS 5.0 V16.2.1).
 
+Each change is audited before it is committed, and a commit that fails leaves the real outcome on file
+(``services/tool_rule_audit.py``, as for the admins' rules: F11).
+
 A person's rule is stored with ``tenant_id`` ``user:<their id>`` (gateway ``ck_tool_rule_user_tenant``), a
-value no tenant has: 0.7.4.1 reads rules by tenant alone, so run against this database it never takes one
-person's rule for an admin's rule of the whole tenant. The gateway reads a person's rules by ``scope`` and
-``user_id``.
+value no tenant may have (``tool_patterns.check_tenant_id``): 0.7.4.1 reads rules by tenant alone, so run
+against this database it never takes one person's rule for an admin's rule of the whole tenant. The gateway
+reads a person's rules by ``scope`` and ``user_id``.
 """
 
 from __future__ import annotations
 
-import json
 import uuid
 from typing import Annotated, Any, Literal
 
@@ -25,13 +27,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from starlette import status
 
 from faden_backend.db.dao.agents_dao import AgentsDAO
-from faden_backend.db.dao.audit_dao import AuditDAO
 from faden_backend.db.dependencies import get_db_session
 from faden_backend.db.models.api_tokens import ACCOUNT_TENANT
-from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.users import User, current_active_user
+from faden_backend.services import tool_rule_audit
 from faden_backend.services.agents import access
-from faden_backend.services.tool_patterns import check_pattern
+from faden_backend.services.tool_patterns import PERSON_TENANT_PREFIX, check_pattern
 
 router = APIRouter(prefix="/users/me/tool-rules", tags=["users"])
 
@@ -82,11 +83,28 @@ def _row(row: Any) -> dict[str, Any]:
     return out
 
 
-async def _audit(session: AsyncSession, me: User, action: str, rule_id: str, *, old: Any, new: Any) -> None:
-    await AuditDAO(session).log(
-        action=action, target_type="user_tool_rule", target_id=rule_id, result=AuditResult.ALLOW,
-        actor_id=me.id,
-        metadata_json=json.dumps({"user_id": str(me.id), "old": old, "new": new}, default=str),
+async def _mine(db: Any, me: User, rule_id: uuid.UUID) -> dict[str, Any] | None:
+    """*me*'s own rule by id; ``None`` for no rule, another person's or an admin's."""
+    row = (await db.execute(
+        text(
+            f"SELECT {_COLUMNS} FROM llm_gateway_tool_rule "  # noqa: S608 - fixed column list
+            "WHERE id = :id AND scope = 'user' AND user_id = :user_id",
+        ),
+        {"id": rule_id, "user_id": str(me.id)},
+    )).one_or_none()
+    return _row(row) if row is not None else None
+
+
+async def _audited(
+    db: Any, session: AsyncSession, me: User, action: str, rule_id: uuid.UUID, *, old: Any, new: Any,
+) -> None:
+    """The entry first, then the commit; a failed commit's outcome on file (``tool_rule_audit.commit``)."""
+    change = tool_rule_audit.Change(
+        actor_id=me.id, action=action, target_type="user_tool_rule", target_id=str(rule_id),
+        metadata={"user_id": str(me.id), "old": old, "new": new},
+    )
+    await tool_rule_audit.commit(
+        db, session, change, read_back=lambda fresh: _mine(fresh, me, rule_id), new=new,
     )
 
 
@@ -152,14 +170,14 @@ async def create_my_tool_rule(
                 f":agent_id, :user_id, :user_id, NOW(), NOW()) RETURNING {_COLUMNS}",
             ),
             {
-                "id": uuid.uuid4(), "tenant_id": f"user:{me.id}", "user_id": str(me.id), **body.model_dump(),
-                "agent_id": agent_id,
+                "id": uuid.uuid4(), "tenant_id": f"{PERSON_TENANT_PREFIX}{me.id}", "user_id": str(me.id),
+                **body.model_dump(), "agent_id": agent_id,
             },
         )).one()
         made = _row(row)
         # The entry first: when it cannot be written, the rule is not committed (F11).
-        await _audit(session, me, "governance.user_tool_rule.create", made["id"], old=None, new=made)
-        await db.commit()
+        await _audited(db, session, me, "governance.user_tool_rule.create", uuid.UUID(made["id"]), old=None,
+                       new=made)
     return made
 
 
@@ -177,5 +195,4 @@ async def delete_my_tool_rule(rule_id: uuid.UUID, request: Request, me: Me, sess
         if row is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such rule.")
         # The entry first: when it cannot be written, the rule stays (F11).
-        await _audit(session, me, "governance.user_tool_rule.delete", str(rule_id), old=_row(row), new=None)
-        await db.commit()
+        await _audited(db, session, me, "governance.user_tool_rule.delete", rule_id, old=_row(row), new=None)

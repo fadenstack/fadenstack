@@ -9,8 +9,10 @@ All live in the gateway's database (``llm_gateway_tool_rule``,
 rule changed holds for the next call; it reads the tool classes at most 30 s old.
 
 Each change to tool rules, tool classes or accepted SDK tools is audited before it is committed in the
-gateway's database (:func:`_audited`): no change goes live without its entry (F11, ASVS 5.0 V16.2.1). Whoever
-holds ``governance.tools`` without being a superuser works in this server's tenant only (:func:`_own_tenant`).
+gateway's database (:func:`_audited`, ``services/tool_rule_audit.py``): no change goes live without its entry,
+and a commit that fails leaves the real outcome on file (F11, ASVS 5.0 V16.2.1). Whoever holds
+``governance.tools`` without being a superuser works in this server's tenant only (:func:`_own_tenant`); no
+tenant is named ``user:...``, where people's own rules are kept (``tool_patterns.check_tenant_id``).
 
 A rule's ``message`` is what users are told; its ``name`` is for admins. The
 decision log holds no text: a refused prompt or answer shows as an HMAC
@@ -20,7 +22,6 @@ The policy's name in a decision (the auditor's view) is EE.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import uuid
@@ -40,9 +41,9 @@ from faden_backend.db.dependencies import get_db_session
 from faden_backend.db.models.api_tokens import ACCOUNT_TENANT
 from faden_backend.db.models.containers import AuditResult
 from faden_backend.db.models.users import User, current_active_user
-from faden_backend.services import tool_defaults
+from faden_backend.services import tool_defaults, tool_rule_audit
 from faden_backend.services.agents import sdk_tools
-from faden_backend.services.tool_patterns import check_allow_pattern, check_pattern
+from faden_backend.services.tool_patterns import check_allow_pattern, check_pattern, check_tenant_id
 from faden_backend.settings import settings
 from faden_backend.web.api.admin.dependencies import require_superuser
 from faden_backend.web.api.rbac import require_permission
@@ -58,42 +59,34 @@ ToolsWriter = Annotated[User, Depends(require_permission("governance.tools", "wr
 Backend = Annotated[AsyncSession, Depends(get_db_session)]
 
 
-async def _audit(
-    session: AsyncSession, actor: User, action: str, *, target: tuple[str, str], tenant_id: str,
-    old: dict[str, Any] | None, new: dict[str, Any] | None, result: AuditResult = AuditResult.ALLOW,
-) -> None:
+def _change(
+    actor: User, action: str, *, target: tuple[str, str], tenant_id: str, old: dict[str, Any] | None,
+    new: dict[str, Any] | None,
+) -> tool_rule_audit.Change:
     """An audit entry for a change to how tools are classified or allowed: who, when, which, old and new.
 
-    In the hash-chained audit trail, committed on its own (``AuditDAO.log``). Each entry carries what an
-    investigation needs: when, where (the tenant), who and what changed (ASVS 5.0 V16.2.1).
+    Each entry carries what an investigation needs: when, where (the tenant), who and what changed (ASVS 5.0
+    V16.2.1).
     """
-    metadata = json.dumps({"tenant_id": tenant_id, "old": old, "new": new}, default=str)
-    await AuditDAO(session).log(
-        action=action, target_type=target[0], target_id=target[1], result=result,
-        actor_id=actor.id, metadata_json=metadata,
+    return tool_rule_audit.Change(
+        actor_id=actor.id, action=action, target_type=target[0], target_id=target[1],
+        metadata={"tenant_id": tenant_id, "old": old, "new": new},
     )
 
 
 async def _audited(
     db: Any, session: AsyncSession, actor: User, action: str, *, target: tuple[str, str], tenant_id: str,
-    old: dict[str, Any] | None, new: dict[str, Any] | None,
+    old: dict[str, Any] | None, new: dict[str, Any] | None, read_back: tool_rule_audit.ReadBack,
 ) -> None:
     """Write the change's audit entry, then commit the change in the gateway's database (F11).
 
-    The entry is committed first, in the backend's audit trail. When it cannot be written, the gateway change
-    is not committed: its session closes and rolls it back, and the request fails. When the gateway commit
-    fails after the entry, a second entry (``<action>.failed``, result ``deny``) says the change did not
-    happen. So no change goes live without its entry (ASVS 5.0 V16.2.1).
+    ``tool_rule_audit.commit``: when the entry cannot be written, nothing is committed; when the commit fails
+    after it, *read_back* tells whether the change holds, and a second entry says so when it does not.
     """
-    await _audit(session, actor, action, target=target, tenant_id=tenant_id, old=old, new=new)
-    try:
-        await db.commit()
-    except Exception:
-        logger.exception("Not committed after its audit entry: %s %s", action, target[1])
-        with contextlib.suppress(Exception):
-            await _audit(session, actor, f"{action}.failed", target=target, tenant_id=tenant_id, old=old,
-                         new=new, result=AuditResult.DENY)
-        raise
+    await tool_rule_audit.commit(
+        db, session, _change(actor, action, target=target, tenant_id=tenant_id, old=old, new=new),
+        read_back=read_back, new=new,
+    )
 
 
 def _own_tenant(actor: User, tenant_id: str) -> str:
@@ -153,6 +146,11 @@ class ToolRuleIn(BaseModel):
     @classmethod
     def _pattern(cls, value: str) -> str:
         return check_pattern(value)
+
+    @field_validator("tenant_id")
+    @classmethod
+    def _tenant(cls, value: str) -> str:
+        return check_tenant_id(value)
 
     @model_validator(mode="after")
     def _named_allow(self) -> ToolRuleIn:
@@ -240,7 +238,8 @@ async def create_tool_rule(
         )).one()
         made = _tool_rule(row)
         await _audited(db, session, admin, "governance.tool_rule.create", target=("tool_rule", made["id"]),
-                       tenant_id=body.tenant_id, old=None, new=made)
+                       tenant_id=body.tenant_id, old=None, new=made,
+                       read_back=lambda fresh: _admin_rule(fresh, uuid.UUID(made["id"])))
     return made
 
 
@@ -269,7 +268,8 @@ async def update_tool_rule(
         )).one()
         new = _tool_rule(row)
         await _audited(db, session, admin, "governance.tool_rule.update", target=("tool_rule", str(rule_id)),
-                       tenant_id=body.tenant_id, old=old, new=new)
+                       tenant_id=body.tenant_id, old=old, new=new,
+                       read_back=lambda fresh: _admin_rule(fresh, rule_id))
     return new
 
 
@@ -289,7 +289,8 @@ async def delete_tool_rule(
             text("DELETE FROM llm_gateway_tool_rule WHERE id = :id AND scope = 'tenant'"), {"id": rule_id},
         )
         await _audited(db, session, admin, "governance.tool_rule.delete", target=("tool_rule", str(rule_id)),
-                       tenant_id=old["tenant_id"], old=old, new=None)
+                       tenant_id=old["tenant_id"], old=old, new=None,
+                       read_back=lambda fresh: _admin_rule(fresh, rule_id))
 
 
 class ToolClassIn(BaseModel):
@@ -309,6 +310,11 @@ class ToolClassIn(BaseModel):
     @classmethod
     def _pattern(cls, value: str) -> str:
         return check_pattern(value)
+
+    @field_validator("tenant_id")
+    @classmethod
+    def _tenant(cls, value: str) -> str:
+        return check_tenant_id(value)
 
 
 #: ``origin``: ``admin`` (an admin's rule), ``default`` (core's seeded word on one of the SDKs' own tools) or
@@ -330,14 +336,30 @@ async def seed_tool_defaults(
     the same defaults from its code until then. A POST, so the cross-site request check covers it and no read
     writes anything (ASVS 5.0 V3.5.3). ``seeded``: whether the tenant got any now.
     """
-    _own_tenant(admin, tenant_id)
+    _own_tenant(admin, _named_tenant(tenant_id))
     async with _gateway(request)() as db:
         seeded = await tool_defaults.seed(db, tenant_id)
         if seeded:
             await _audited(db, session, admin, "governance.tool_defaults.seed",
                            target=("tool_defaults", tenant_id), tenant_id=tenant_id, old=None,
-                           new={"version": tool_defaults.VERSION})
+                           new={"version": tool_defaults.VERSION},
+                           read_back=lambda fresh: _seed_marker(fresh, tenant_id))
     return {"seeded": seeded}
+
+
+def _named_tenant(tenant_id: str) -> str:
+    """*tenant_id* from the query, when a tenant may be named so (``check_tenant_id``); else 422."""
+    try:
+        return check_tenant_id(tenant_id)
+    except ValueError as refused:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(refused)) from None
+
+
+async def _seed_marker(db: Any, tenant_id: str) -> dict[str, Any] | None:
+    """The version of core's defaults the tenant was given, as the seed's audit entry says it."""
+    found = await db.execute(text(tool_defaults.SEEDED_SQL), {"tenant_id": tenant_id})
+    version = found.scalar_one_or_none()
+    return {"version": version} if version is not None else None
 
 
 @router.get("/tool-classes", name="governance_tool_classes")
@@ -391,7 +413,8 @@ async def create_tool_class(
         )).one()
         made = _rule(row)
         await _audited(db, session, admin, "governance.tool_class.create", target=("tool_class", made["id"]),
-                       tenant_id=made["tenant_id"], old=None, new=made)
+                       tenant_id=made["tenant_id"], old=None, new=made,
+                       read_back=lambda fresh: _class_row(fresh, uuid.UUID(made["id"])))
     return made
 
 
@@ -441,7 +464,8 @@ async def update_tool_class(
         )).one()
         new = _rule(row)
         await _audited(db, session, admin, "governance.tool_class.update", target=("tool_class", new["id"]),
-                       tenant_id=new["tenant_id"], old=old, new=new)
+                       tenant_id=new["tenant_id"], old=old, new=new,
+                       read_back=lambda fresh: _class_row(fresh, rule_id))
     return new
 
 
@@ -459,7 +483,8 @@ async def delete_tool_class(
         _own_tenant(admin, old["tenant_id"])
         await db.execute(text("DELETE FROM llm_gateway_tool_classification WHERE id = :id"), {"id": rule_id})
         await _audited(db, session, admin, "governance.tool_class.delete", target=("tool_class", old["id"]),
-                       tenant_id=old["tenant_id"], old=old, new=None)
+                       tenant_id=old["tenant_id"], old=old, new=None,
+                       read_back=lambda fresh: _class_row(fresh, rule_id))
 
 
 class SdkToolAccept(BaseModel):
@@ -477,6 +502,11 @@ class SdkToolAccept(BaseModel):
     @classmethod
     def _exact(cls, value: str) -> str:
         return check_pattern(value, exact=True)
+
+    @field_validator("tenant_id")
+    @classmethod
+    def _tenant(cls, value: str) -> str:
+        return check_tenant_id(value)
 
 
 _SDK_ACCEPTED_SQL = (
@@ -522,9 +552,11 @@ async def accept_sdk_tool(
     """
     _own_tenant(admin, body.tenant_id)
     if not sdk_tools.ACCEPTING:
-        await _audit(session, admin, "governance.sdk_tool.accept",
-                     target=("sdk_tool", f"{body.agent_id}:{body.name}"), tenant_id=body.tenant_id, old=None,
-                     new=body.model_dump(), result=AuditResult.DENY)
+        refused = _change(
+            admin, "governance.sdk_tool.accept", target=("sdk_tool", f"{body.agent_id}:{body.name}"),
+            tenant_id=body.tenant_id, old=None, new=body.model_dump(),
+        )
+        await tool_rule_audit.entry(session, refused, result=AuditResult.DENY)
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=sdk_tools.ACCEPT_REFUSED)
     async with _gateway(request)() as db:
         reviewed = await _sdk_review(db, body.tenant_id)
@@ -563,7 +595,8 @@ async def accept_sdk_tool(
             )).one()
         new = _rule(row)
         await _audited(db, session, admin, "governance.sdk_tool.accept", target=("sdk_tool", new["id"]),
-                       tenant_id=new["tenant_id"], old=old, new=new)
+                       tenant_id=new["tenant_id"], old=old, new=new,
+                       read_back=lambda fresh: _class_row(fresh, uuid.UUID(new["id"])))
     return new
 
 

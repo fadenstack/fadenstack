@@ -12,13 +12,16 @@ connection, and goes with its rollback.
 from __future__ import annotations
 
 import json
+import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette import status
 
@@ -27,6 +30,7 @@ from faden_backend.db.dao.rbac_dao import RbacDAO
 from faden_backend.db.models.agents import Agent
 from faden_backend.db.models.containers import AuditEvent
 from faden_backend.db.models.users import User, current_active_user
+from faden_backend.web.api.admin.governance import views
 
 #: The gateway's table, as its migrations leave it (t00lc1a55 + t00lru1e5).
 RULE_TABLE = """
@@ -223,6 +227,40 @@ async def test_an_allow_for_nearly_every_tool_is_refused(
     assert await _actions(gateway_db) == []
 
 
+@pytest.mark.parametrize("pattern", ["mcp*", "mcp.*", "mcp.git*"])
+async def test_an_allow_for_the_tools_of_many_mcp_servers_is_refused(
+    client: AsyncClient, gateway_db: AsyncSession, admin: User, pattern: str,
+) -> None:
+    """F10: ``mcp.*`` would lift the questions of every MCP server's tools; ``mcp.github.*`` names one server."""
+    r = await client.post("/api/admin/governance/tool-rules", json={**DENY, "tool_pattern": pattern, "action": "allow"})
+    assert r.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, r.text
+    assert "names the server" in r.text
+    r = await client.post("/api/admin/governance/tool-rules",
+                          json={**DENY, "tool_pattern": "mcp.github.*", "action": "allow"})
+    assert r.status_code == status.HTTP_201_CREATED, r.text
+
+
+async def test_no_admin_rule_class_or_seed_goes_where_peoples_own_rules_are_kept(
+    client: AsyncClient, gateway_db: AsyncSession, admin: User,
+) -> None:
+    """F2: a tenant named ``user:<id>`` is refused before anything is read or written."""
+    elsewhere = {"tenant_id": "user:42"}
+    calls = [
+        ("POST", "/api/admin/governance/tool-rules", {**DENY, **elsewhere}, None),
+        ("PUT", f"/api/admin/governance/tool-rules/{uuid.uuid4()}", {**DENY, **elsewhere}, None),
+        ("POST", "/api/admin/governance/tool-classes",
+         {"tool_pattern": "web_search", "tool_class": "read", **elsewhere}, None),
+        ("POST", "/api/admin/governance/tool-classes/defaults", None, elsewhere),
+        ("POST", "/api/admin/governance/sdk-tools/accept",
+         {"agent_id": "a1", "name": "update_plan", "tool_class": "write", **elsewhere}, None),
+    ]
+    for method, path, body, params in calls:
+        r = await client.request(method, path, json=body, params=params)
+        assert r.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT, f"{method} {path}: {r.text}"
+        assert "never named user:" in r.text
+    assert await _actions(gateway_db) == []
+
+
 def commits_of(fastapi_app: FastAPI) -> list[str]:
     """Each commit on the gateway's database from now on (its session closed without one rolls back)."""
     committed: list[str] = []
@@ -262,6 +300,112 @@ async def test_no_rule_change_goes_live_without_its_audit_entry(
     with pytest.raises(RuntimeError):
         await client.delete(f"/api/admin/governance/tool-rules/{made['id']}")
     assert committed == []
+
+
+def failing_commits(
+    fastapi_app: FastAPI, before: Callable[[AsyncSession], Awaitable[None]] | None = None,
+) -> None:
+    """Each commit on the gateway's database fails from now on, after *before* (which may undo the change)."""
+    factory = fastapi_app.state.llm_graph_trace_session_factory
+
+    def failing() -> AsyncSession:
+        session = factory()
+
+        async def fail() -> None:
+            if before is not None:
+                await before(session)
+            raise OperationalError("COMMIT", {}, ConnectionError("connection lost"))
+
+        session.commit = fail  # type: ignore[method-assign]
+        return session
+
+    fastapi_app.state.llm_graph_trace_session_factory = failing
+
+
+async def _undo_web_search(session: AsyncSession) -> None:
+    """The database did not take the change: the new rule is gone."""
+    await session.execute(text("DELETE FROM llm_gateway_tool_rule WHERE tool_pattern = 'web_search'"))
+
+
+async def _trail(db: AsyncSession, prefix: str) -> list[tuple[str, str, str]]:
+    rows = await db.execute(
+        select(AuditEvent.action, AuditEvent.result, AuditEvent.severity)
+        .where(AuditEvent.action.startswith(prefix)).order_by(AuditEvent.seq),
+    )
+    return [(action, str(result), severity) for action, result, severity in rows]
+
+
+async def test_a_change_whose_commit_failed_is_on_file_as_failed(
+    client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, admin: User,
+) -> None:
+    """F11: the commit failed and the change is not in the database: a second entry says it failed."""
+    failing_commits(fastapi_app, _undo_web_search)
+    with pytest.raises(OperationalError):
+        await client.post("/api/admin/governance/tool-rules", json={**DENY, "tool_pattern": "web_search"})
+    assert await _actions(gateway_db) == []
+    assert await _trail(gateway_db, "governance.tool_rule.create") == [
+        ("governance.tool_rule.create", "allow", "normal"), ("governance.tool_rule.create.failed", "deny", "normal"),
+    ]
+
+
+async def test_a_change_that_holds_though_its_commit_answer_was_lost_stands(
+    client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, admin: User,
+) -> None:
+    """F11: the commit raised, yet the change is in the database: its entry stands, nothing says it failed."""
+    made = (await client.post("/api/admin/governance/tool-rules", json=DENY)).json()
+    failing_commits(fastapi_app)
+    r = await client.post("/api/admin/governance/tool-rules", json={**DENY, "tool_pattern": "web_search"})
+    assert r.status_code == status.HTTP_201_CREATED, r.text
+    r = await client.delete(f"/api/admin/governance/tool-rules/{made['id']}")
+    assert r.status_code == status.HTTP_204_NO_CONTENT, r.text
+    assert await _actions(gateway_db) == ["deny"], "the new rule is there, the deleted one gone"
+    assert [a for a, _, _ in await _trail(gateway_db, "governance.tool_rule.")] == [
+        "governance.tool_rule.create", "governance.tool_rule.create", "governance.tool_rule.delete",
+    ]
+
+
+async def test_a_change_whose_outcome_cannot_be_read_is_on_file_as_unconfirmed(
+    client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, admin: User,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F11: the commit failed and the database cannot be read either: the second entry says it is not known."""
+    failing_commits(fastapi_app, _undo_web_search)
+
+    async def unreadable(*_args: object) -> None:
+        raise OperationalError("SELECT", {}, ConnectionError("connection lost"))
+
+    monkeypatch.setattr(views, "_admin_rule", unreadable)
+    with pytest.raises(OperationalError):
+        await client.post("/api/admin/governance/tool-rules", json={**DENY, "tool_pattern": "web_search"})
+    assert await _trail(gateway_db, "governance.tool_rule.create") == [
+        ("governance.tool_rule.create", "allow", "normal"),
+        ("governance.tool_rule.create.unconfirmed", "deny", "high"),
+    ]
+
+
+async def test_a_failed_entry_that_cannot_be_written_is_logged_as_an_error(  # noqa: PLR0917 - fixtures
+    client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, admin: User,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """ASVS 5.0 V16.3.4: the second entry fails too; that is logged at error level, not passed over."""
+    failing_commits(fastapi_app, _undo_web_search)
+    log = audit_dao.AuditDAO.log
+    written: list[str] = []
+
+    async def first_only(self: audit_dao.AuditDAO, **kwargs: Any) -> Any:
+        if written:
+            raise RuntimeError("audit trail down")
+        written.append(kwargs["action"])
+        return await log(self, **kwargs)
+
+    monkeypatch.setattr(audit_dao.AuditDAO, "log", first_only)
+    with caplog.at_level(logging.ERROR), pytest.raises(OperationalError):
+        await client.post("/api/admin/governance/tool-rules", json={**DENY, "tool_pattern": "web_search"})
+    assert written == ["governance.tool_rule.create"]
+    assert any(
+        r.levelno == logging.ERROR and "governance.tool_rule.create.failed" in r.getMessage()
+        and "could not be written" in r.getMessage() for r in caplog.records
+    ), [r.getMessage() for r in caplog.records]
 
 
 async def test_a_role_with_the_permission_stays_in_this_servers_tenant(

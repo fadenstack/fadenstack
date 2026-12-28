@@ -957,7 +957,8 @@ USAGE_CLOSE_INTERVAL_SEC = 600
 async def _usage_close_loop(app: FastAPI) -> None:
     """Every ten minutes: freeze the usage days whose rollups are final, a batch at a time, one worker.
 
-    Then audit the apps' plain-http switches (``_audit_plain_http``).
+    Then audit the apps' plain-http switches (``_audit_plain_http``) and, once after the upgrade, the allow
+    rules it switched off (``_audit_legacy_allows``).
     """
     import random  # noqa: PLC0415
     from datetime import UTC, datetime  # noqa: PLC0415
@@ -980,6 +981,7 @@ async def _usage_close_loop(app: FastAPI) -> None:
                     if frozen:
                         log.info("Usage days closed: %s to %s", frozen[0], frozen[-1])
                     await _audit_plain_http(session, gw)
+                    await _audit_legacy_allows(session, gw)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -1004,6 +1006,23 @@ async def _audit_plain_http(session: Any, gw: Any) -> None:
         raise
     except Exception:
         log.exception("Auditing plain-http events failed.")
+        await session.rollback()
+
+
+async def _audit_legacy_allows(session: Any, gw: Any) -> None:
+    """The allow rules the upgrade to 0.7.5 switched off, to the audit log once each (``legacy_allow_audit``).
+
+    On its own, as the plain-http pass: a failure here is logged and tried again on the next pass.
+    """
+    from faden_backend.services import legacy_allow_audit  # noqa: PLC0415
+
+    try:
+        await legacy_allow_audit.audit_pass(session, gw)
+        await session.commit()
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("Auditing the allow rules the upgrade switched off failed.")
         await session.rollback()
 
 

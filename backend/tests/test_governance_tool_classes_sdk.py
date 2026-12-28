@@ -22,6 +22,7 @@ from starlette import status
 from faden_backend.db.models.containers import AuditEvent, AuditResult
 from faden_backend.db.models.users import User, current_active_user
 from faden_backend.services.agents import sdk_tools
+from tests.test_governance_tool_rules import failing_commits
 
 #: The gateway's tables, as its migrations leave them (t00lc1a55 + t00ld3f5; the manifest's columns used here).
 _CLASS_TABLE = """
@@ -139,6 +140,27 @@ async def test_every_route_is_for_admins_only(  # noqa: PLR0917 - fixtures and p
     """F2: a signed-in user without the permission gets 403, every time."""
     r = await client.request(method, path, json=body)
     assert r.status_code == status.HTTP_403_FORBIDDEN, r.text
+
+
+async def test_class_and_seed_changes_that_hold_though_the_commit_answer_was_lost_stand(
+    client: AsyncClient, fastapi_app: FastAPI, gateway_db: AsyncSession, admin: User,
+) -> None:
+    """F11: each route reads its change back after a failed commit; a change that holds keeps its entry alone."""
+    failing_commits(fastapi_app)
+    assert await _seed(client) is True
+    made = await client.post("/api/admin/governance/tool-classes",
+                             json={"tool_pattern": "mcp.github.*", "tool_class": "write"})
+    assert made.status_code == status.HTTP_201_CREATED, made.text
+    rule = made.json()
+    changed = await client.put(f"/api/admin/governance/tool-classes/{rule['id']}",
+                               json={"tool_pattern": "mcp.github.*", "tool_class": "destructive"})
+    assert changed.status_code == status.HTTP_200_OK, changed.text
+    gone = await client.delete(f"/api/admin/governance/tool-classes/{rule['id']}")
+    assert gone.status_code == status.HTTP_204_NO_CONTENT, gone.text
+    failed = (await gateway_db.execute(
+        select(AuditEvent.action).where(AuditEvent.action.endswith(".failed")),
+    )).scalars().all()
+    assert failed == []
 
 
 async def test_a_class_rule_change_is_audited_with_old_and_new(

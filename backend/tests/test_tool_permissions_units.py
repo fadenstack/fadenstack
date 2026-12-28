@@ -14,7 +14,7 @@ import pytest
 
 from faden_backend.services import tool_defaults
 from faden_backend.services.agents import sdk_tools
-from faden_backend.services.tool_patterns import STARS_MAX, check_allow_pattern, check_pattern
+from faden_backend.services.tool_patterns import STARS_MAX, check_allow_pattern, check_pattern, check_tenant_id
 
 NOW = datetime(2026, 12, 28, 12, 0, tzinfo=UTC)
 
@@ -52,9 +52,28 @@ def test_an_exact_name_has_no_star() -> None:
         check_pattern("update_*", exact=True)
 
 
-@pytest.mark.parametrize("pattern", ["web_search", "mcp.github.*", "own-planner__*", "own*"])
+@pytest.mark.parametrize("pattern", [
+    "web_search", "mcp.github.*", "mcp.github.delete_*", "mcp.github.list", "own-planner__*", "own*", "mcpx_*",
+])
 def test_an_allow_names_its_tools(pattern: str) -> None:
     assert check_allow_pattern(pattern) == pattern
+
+
+@pytest.mark.parametrize("pattern", ["mcp*", "mcp.*", "mcp.git*", "mcp..*", "mcp.*_*"])
+def test_an_allow_for_the_tools_of_many_mcp_servers_is_refused(pattern: str) -> None:
+    """F10: before any *, an allow for MCP tools names the whole server (``mcp.<server>.``)."""
+    with pytest.raises(ValueError, match="names the server"):
+        check_allow_pattern(pattern)
+
+
+@pytest.mark.parametrize(("tenant", "kept"), [("default", True), ("users", True), ("user:42", False), ("user:", False)])
+def test_no_tenant_is_named_as_peoples_own_rules_are_kept(tenant: str, kept: bool) -> None:
+    """F2: ``user:<id>`` holds a person's own rules; an admin's rule or class never goes there."""
+    if kept:
+        assert check_tenant_id(tenant) == tenant
+    else:
+        with pytest.raises(ValueError, match="never named user:"):
+            check_tenant_id(tenant)
 
 
 @pytest.mark.parametrize("pattern", ["*", "*_*", "*-*", "*.*", "*e*", "*search", "we*", "a*b*c"])
