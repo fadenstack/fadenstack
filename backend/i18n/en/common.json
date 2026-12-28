@@ -844,6 +844,7 @@
     "enabled": "Enabled",
     "error_unexpected": "Something went wrong.",
     "refresh": "Refresh",
+    "search_placeholder": "Search…",
     "saving": "Saving…",
     "skip": "Skip",
     "mode": "Mode",

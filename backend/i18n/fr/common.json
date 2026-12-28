@@ -844,6 +844,7 @@
     "enabled": "Activé",
     "error_unexpected": "Une erreur est survenue.",
     "refresh": "Actualiser",
+    "search_placeholder": "Rechercher…",
     "saving": "Enregistrement…",
     "skip": "Passer",
     "mode": "Mode",

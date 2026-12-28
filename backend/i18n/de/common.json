@@ -849,6 +849,7 @@
     "enabled": "Aktiviert",
     "error_unexpected": "Etwas ist schiefgelaufen.",
     "refresh": "Aktualisieren",
+    "search_placeholder": "Suchen…",
     "saving": "Wird gespeichert…",
     "skip": "Überspringen",
     "mode": "Modus",

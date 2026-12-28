@@ -849,6 +849,7 @@
     "enabled": "Activado",
     "error_unexpected": "Algo salió mal.",
     "refresh": "Actualizar",
+    "search_placeholder": "Buscar…",
     "saving": "Guardando…",
     "skip": "Omitir",
     "mode": "Modo",

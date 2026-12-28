@@ -849,6 +849,7 @@
     "enabled": "已启用",
     "error_unexpected": "出现了问题。",
     "refresh": "刷新",
+    "search_placeholder": "搜索…",
     "saving": "正在保存…",
     "skip": "跳过",
     "mode": "模式",
