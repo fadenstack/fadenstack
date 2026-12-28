@@ -284,3 +284,34 @@ def test_the_record_holds_the_old_and_new_glibc_floor() -> None:
     assert '"old_glibc_floor": before[part]["glibc"], "new_glibc_floor": after[part]["glibc"]' in text
     assert '"glibc_floor_note": GLIBC_NOTE' in text
     assert "image's own C library" in swap.GLIBC_NOTE
+
+
+NM_UNDEFINED = """                 w __cxa_finalize@GLIBC_2.17
+                 w __gmon_start__
+                 U __stack_chk_fail@GLIBC_2.17
+                 U __stack_chk_guard@GLIBC_2.17
+                 U free
+                 U BrotliSharedDictionaryCreateInstance
+"""
+
+
+def test_the_shape_lists_imports_without_their_symbol_versions(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(*command: str) -> str:
+        if command[:3] == ("nm", "-D", "--undefined-only"):
+            return NM_UNDEFINED
+        if command[:2] == ("readelf", "-h"):
+            return "  Machine:                           AArch64\n"
+        return ""
+
+    monkeypatch.setattr(swap, "run", run)
+    shape = swap.shape(Path("libbrotlidec.so"))
+    assert shape["machine"] == "AArch64"
+    assert shape["imports"] == [
+        "BrotliSharedDictionaryCreateInstance", "__cxa_finalize", "__gmon_start__", "__stack_chk_fail",
+        "__stack_chk_guard", "free",
+    ]
+
+
+def test_the_record_holds_the_new_files_needed_entries() -> None:
+    text = (BASE / "swap_pillow_brotli.py").read_text(encoding="utf-8")
+    assert '"new_needed": after[part]["NEEDED"]' in text
