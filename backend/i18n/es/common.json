@@ -5010,7 +5010,7 @@
     "priority_help": "La más baja se prueba primero; decide la primera regla que coincida.",
     "rules": {
       "title": "Reglas de herramientas",
-      "description": "Prohibir una herramienta o preguntar al usuario antes de ejecutarla, por nombre. Se aplican a cada chat y a cada agente. Si coinciden varias reglas, «Prohibir» gana a «Preguntar antes», sea cual sea la prioridad.",
+      "description": "Prohibir una herramienta, preguntar al usuario antes de ejecutarla o permitirla, por nombre. Una regla vale para cada agente y cada chat, o para un solo agente. Si coinciden varias reglas, gana «Prohibir», luego «Preguntar antes», sea cual sea la prioridad.",
       "priority_help": "Ordena las reglas con la misma acción: la primera da el mensaje. «Prohibir» siempre gana a «Preguntar antes».",
       "add": "Añadir regla",
       "create_title": "Nueva regla de herramienta",
@@ -5029,8 +5029,16 @@
       "category": "Categoría",
       "enabled": "Activa",
       "off": "Desactivada",
-      "no_effect": "Sin efecto",
-      "allow_gone": "«Permitir» ya no existe: no cambiaba nada, porque gana un «Prohibir» o «Preguntar antes» que coincida. Cambie esta regla a «Prohibir» o «Preguntar antes», o elimínela. Para que una herramienta se ejecute sin preguntar, asígnele una clase de herramienta."
+      "allow_help": "Deja que una herramienta de lectura o escritura se ejecute sin la pregunta del modo de herramientas. Una herramienta destructiva o sin clasificar sigue preguntando.",
+      "allow_open_world_note": "Para una herramienta que sale de su organización, como la búsqueda web, «Permitir» significa que se ejecuta sin preguntar, también en el modo «Preguntar». Lo que envía sale entonces de su organización sin pregunta.",
+      "allow_every_tool": "Un permiso nombra las herramientas a las que se aplica: el patrón empieza con al menos 3 caracteres antes de cualquier * (web_search, mcp.github.*).",
+      "allow_every_server": "Un permiso para herramientas MCP nombra el servidor antes de cualquier * (mcp.github.*, no mcp.*).",
+      "agent": "Agente",
+      "agent_help": "Déjelo vacío para cada agente y chat, o escriba la dirección o el ID de un agente.",
+      "every_agent": "Cada agente",
+      "legacy_allow": "Desactivada en la actualización",
+      "legacy_allow_help": "Una regla de permiso anterior a la versión 0.7.5. Entonces no tenía efecto, por eso la actualización la desactivó. Revísela y luego actívela o elimínela.",
+      "reenable_help": "Actívela solo si estas herramientas deben ejecutarse sin preguntar."
     },
     "classes": {
       "title": "Clases de herramientas",
@@ -5049,7 +5057,31 @@
       "open_world": "Llega al exterior",
       "open_world_help": "Si la herramienta llega más allá de la organización. Se registra y se muestra.",
       "open_world_unset": "Sin indicar",
-      "note": "Nota"
+      "note": "Nota",
+      "origin": "Origen",
+      "origin_admin": "Su regla",
+      "origin_default": "Predeterminado",
+      "origin_sdk": "Aceptado del SDK",
+      "edit_default_note": "Al guardar, pasa a ser su regla. Entonces se aplica antes que el contrato del agente.",
+      "agent": "Agente",
+      "sdk_title": "Herramientas que proponen los SDK",
+      "sdk_description": "Lo que los SDK proponen para sus propias herramientas. En esta versión no se puede aceptar ninguna, porque una herramienta de una app o de un servidor MCP local puede llevar el mismo nombre. Una herramienta propuesta sigue sin clasificar y pregunta antes de ejecutarse.",
+      "sdk_empty": "Ninguna aplicación ha propuesto herramientas de SDK.",
+      "sdk_tool": "Herramienta",
+      "sdk_declared_class": "Clase propuesta",
+      "sdk_declared_by": "SDK",
+      "sdk_status": "Estado",
+      "sdk_status_proposed": "Propuesto",
+      "sdk_status_accepted": "Aceptado",
+      "sdk_status_changed": "Cambiado",
+      "sdk_accept": "Aceptar",
+      "sdk_accept_title": "Aceptar herramienta del SDK",
+      "sdk_accept_help": "La clase elegida vale para este agente y este nombre exacto. Una herramienta renombrada vuelve a quedar sin clasificar.",
+      "sdk_lower_warning": "Esta clase es inferior a la que propone el SDK.",
+      "sdk_variants_disagree": "Apps en desacuerdo",
+      "sdk_variants_disagree_help": "Los manifiestos de esta versión de la app proponen clases o alcances distintos para esta herramienta. Se muestra el más estricto.",
+      "sdk_not_acceptable": "Sigue sin clasificar",
+      "sdk_not_acceptable_help": "En esta versión no se puede aceptar ninguna herramienta de SDK. Una herramienta de una app o de un servidor MCP local puede llevar el mismo nombre, y la clase también se le aplicaría. La herramienta pregunta antes de ejecutarse."
     },
     "decisions": {
       "title": "Decisiones",
@@ -5077,7 +5109,8 @@
         "approval_required": "Requiere aprobación",
         "approved": "Aprobado",
         "rejected": "Rechazado",
-        "expired": "Caducado"
+        "expired": "Caducado",
+        "allowed": "Permitido por regla"
       }
     },
     "grants": {
@@ -6208,6 +6241,30 @@
     "models_copying": "Copiando…",
     "models_delete_failed": "No se pudo eliminar el modelo: {{error}}",
     "models_load_failed": "No se pudieron cargar los modelos de este Mac: {{error}}"
+  },
+  "account": {
+    "tool_rules": {
+      "menu": "Mis reglas de herramientas",
+      "title": "Mis reglas de herramientas",
+      "subtitle": "Preguntar antes de que se ejecute una herramienta, o desactivarla, en sus propios chats y agentes.",
+      "back": "Volver",
+      "description": "Sus reglas solo pueden hacer las cosas más estrictas. Las reglas de su administrador siguen vigentes, y aquí no puede permitir una herramienta. Un cambio se aplica desde su próxima llamada a una herramienta.",
+      "empty": "Sin reglas propias: las herramientas se ejecutan como las configuró su administrador.",
+      "add": "Añadir regla",
+      "create_title": "Nueva regla",
+      "remove_title": "¿Eliminar esta regla?",
+      "pattern": "Herramienta",
+      "pattern_help": "Un nombre de herramienta, o un patrón con *: web_search, own-planner__*.",
+      "action_label": "Acción",
+      "action": {
+        "approval_required": "Preguntar antes",
+        "deny": "Desactivar"
+      },
+      "action_help": "Preguntar antes: usted confirma cada llamada. Desactivar: la herramienta no se ejecuta.",
+      "agent": "Agente",
+      "agent_help": "Déjelo vacío para todos sus agentes y chats, o escriba la dirección o el ID de un agente.",
+      "every_agent": "Todos los agentes"
+    }
   },
   "server_certificate": {
     "intro": "Los dispositivos que abren este servidor por HTTPS deben confiar en su certificado. Si el servidor usa su propia autoridad de certificación, instale el certificado de esa autoridad una vez en cada dispositivo. Los navegadores y las aplicaciones se conectan entonces sin advertencia.",

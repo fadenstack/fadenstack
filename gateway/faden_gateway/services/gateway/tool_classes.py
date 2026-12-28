@@ -51,12 +51,12 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Self
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from faden_gateway.db.models.gateway import ToolClassification
+from faden_gateway.db.models.gateway import ToolClassification, ToolDefaultsSeed
 
 logger = logging.getLogger(__name__)
 
@@ -176,12 +176,66 @@ class Classified:
 
 
 @dataclass(frozen=True, slots=True)
+class AllowRule:
+    """An admin's ``allow`` tool rule, as :func:`permit` reads it: which tools, and for which agent."""
+
+    id: str
+    pattern: str
+    #: The rule holds for this agent only; ``None``: for every agent and plain chats.
+    agent_id: str | None = None
+    #: The rule's name, for admins and auditors.
+    name: str = ""
+
+    def covers(self, name: str, agent_id: str | None) -> bool:
+        """Whether the rule matches the tool *name* in a request of *agent_id* (``fnmatch``, as any rule)."""
+        for_agent = self.agent_id is None or self.agent_id == agent_id
+        return for_agent and fnmatch.fnmatchcase(name, self.pattern)
+
+
+#: The characters an ``allow`` rule's pattern has before any ``*``, at least (backend: ``ALLOW_PREFIX_MIN``).
+ALLOW_PREFIX_MIN = 3
+#: What every MCP tool's name starts with (``mcp_tool_cache.MCP_TOOL_PREFIX``): ``mcp.<server>.<tool>``.
+_MCP = "mcp."
+
+
+def names_its_tools(pattern: str) -> bool:
+    """Whether an ``allow`` rule's *pattern* names its tools, as the backend checks it when it is saved.
+
+    At least :data:`ALLOW_PREFIX_MIN` characters before any ``*``: ``*``, ``*_*`` and ``we*`` match nearly
+    every tool. For MCP tools, the server's whole name before any ``*``: ``mcp.github.*`` passes, while
+    ``mcp*``, ``mcp.*`` and ``mcp.git*`` span the tools of many MCP servers (ASVS 5.0 V2.2.1). An exact name
+    passes. The backend's ``tool_patterns.check_allow_pattern`` and the console say the same.
+
+    A ``?`` or ``[`` never passes: ``fnmatchcase`` reads them as wildcards too (``mcp?*``, ``[a-z]*``), and
+    the backend refuses both in any pattern. So a row written past the backend lifts nothing (ASVS 5.0 V8.3.1).
+    """
+    if "?" in pattern or "[" in pattern:
+        return False
+    if "*" not in pattern:
+        return True
+    fixed = pattern.split("*", 1)[0]
+    if len(fixed) < ALLOW_PREFIX_MIN or _MCP.startswith(fixed):
+        return False
+    if not fixed.startswith(_MCP):
+        return True
+    server, dot, _ = fixed[len(_MCP):].partition(".")
+    return bool(server and dot)
+
+
+@dataclass(frozen=True, slots=True)
 class ClassRule:
-    """An admin's classification rule."""
+    """A classification row: an admin's rule, core's seeded default, or an SDK's tool an admin accepted.
+
+    ``origin`` (``ToolClassification.origin``) decides where :class:`Classifier` tries it: ``admin`` first (a
+    glob), ``sdk`` after the agent's contract and only for *agent_id* (an exact name), ``default`` after that
+    (an exact name).
+    """
 
     pattern: str
     tool_class: str  # read | write | destructive | annotations
     open_world: bool | None = None
+    origin: str = "admin"  # admin | default | sdk
+    agent_id: str | None = None
 
 
 def from_annotations(annotations: Mapping[str, Any] | None) -> tuple[ToolClass, bool | None]:
@@ -217,6 +271,11 @@ SDK_READ_RESULT = "read_result"
 #: 2026). The SDKs keep these names (0.3.0): an app cannot give one to a tool of its own, so the word reaches no other
 #: tool. An admin's rule or the agent's contract still decides the class; the open-world mark stays whatever they say.
 #: ``run_skill_script`` has no class here (unknown): it is always held back (:func:`sdk_tools_allowed`).
+#:
+#: Since 0.7.5 these are core's defaults, version 1 (:data:`DEFAULTS`): each tenant gets them as rows
+#: (``origin`` ``default``), which an admin may change or delete in the console. The classifier reads the
+#: tenant's rows once the tenant is seeded (:class:`TenantRules`), and this constant only where it is not
+#: (yet).
 SDK_TOOLS: Mapping[str, tuple[ToolClass, bool]] = MappingProxyType({
     SDK_TOOL_SEARCH: (ToolClass.READ, False),
     SDK_LOAD_SKILL: (ToolClass.READ, False),
@@ -226,6 +285,23 @@ SDK_TOOLS: Mapping[str, tuple[ToolClass, bool]] = MappingProxyType({
 })
 #: Every name the SDKs keep for their own tools.
 SDK_TOOL_NAMES = frozenset({*SDK_TOOLS, SDK_RUN_SKILL_SCRIPT})
+#: Core's defaults for the SDKs' own tools, by version. A tenant is given each version once
+#: (``llm_gateway_tool_defaults_seed``), so a default an admin deleted stays deleted. A later release adds a
+#: version; it never changes an earlier one (the 0.7.5 migration seeds version 1 as written there).
+DEFAULTS: Mapping[int, Mapping[str, tuple[ToolClass, bool]]] = MappingProxyType({1: SDK_TOOLS})
+DEFAULTS_VERSION = max(DEFAULTS)
+#: Whether an SDK tool an admin accepted (``origin`` ``sdk``, :meth:`Classifier.accepted`) counts. Not in
+#: 0.7.5: an accept binds a class to a name, and the gateway cannot yet tell which client's tool carries the
+#: name in a request. An app's tool or a local MCP server's may carry the same name as an SDK's tool
+#: (``delegate``, say): the accepted class would reach that tool too, and a destructive tool so named would
+#: run unasked as a write tool, where as unknown it asks. So every such row is ignored, and the console
+#: accepts none (deny by default; ASVS 5.0 V8.3.1: the gateway decides, never what a client claims). Core's
+#: defaults are not affected. The mechanism stays for the release that ties each request to the manifest of
+#: the client that sends it.
+SDK_ACCEPTED_COUNTS = False
+#: Tools that reach outside whatever any row or contract says: the query of the SDKs' web search leaves the
+#: organisation (sdk/51 F06). A code floor, not data: deleting or changing the default row does not lift it.
+OPEN_WORLD_FLOOR = frozenset({SDK_WEB_SEARCH})
 
 
 def sdk_tools_allowed(*, local_mcp: bool, local_skills: bool) -> frozenset[str]:
@@ -246,9 +322,50 @@ def sdk_tools_allowed(*, local_mcp: bool, local_skills: bool) -> frozenset[str]:
     return frozenset(allowed)
 
 
+class TenantRules(tuple[ClassRule, ...]):
+    """A tenant's classification rows as :meth:`ClassRules.for_tenant` read them; *version* says more.
+
+    *version*: the highest version of core's defaults the tenant was given
+    (``llm_gateway_tool_defaults_seed``; 0: none). For the defaults of those versions the tenant's ``default``
+    rows are core's word, a missing one included (an admin deleted it: the tool is unknown). For the defaults
+    of later versions, or of a tenant not seeded yet, :data:`DEFAULTS` stand in as the code holds them, as
+    before 0.7.5: never looser than that.
+    The gateway never seeds a tenant itself (no write on the way of a request); the 0.7.5 migration and the
+    console's tool classes do.
+    """
+
+    version: int
+
+    def __new__(
+        cls, rows: Iterable[ClassRule] = (), *, seeded: bool = False, version: int | None = None,
+    ) -> Self:
+        made = super().__new__(cls, rows)
+        made.version = version if version is not None else (DEFAULTS_VERSION if seeded else 0)
+        return made
+
+    @property
+    def seeded(self) -> bool:
+        """Whether the tenant was given any version of core's defaults."""
+        return self.version > 0
+
+
 @dataclass(frozen=True)
 class Classifier:
-    """Classifies the tools of one request."""
+    """Classifies the tools of one request.
+
+    The class comes from the first that applies (ASVS 5.0 V8.3.1: the gateway decides, from what an admin
+    accepted, never from what a client claims):
+
+    1. an admin's rule (``origin`` ``admin``, a glob, by priority);
+    2. the gateway's own tools: read;
+    3. the agent's host tool contract (``risk``);
+    4. an SDK's tool an admin accepted for this agent (``origin`` ``sdk``, :attr:`agent_id`, the exact name):
+       an SDK's declaration is a proposal until then, and another agent's call or a renamed tool stays
+       unknown. Off in 0.7.5 (:data:`SDK_ACCEPTED_COUNTS`): every such row is ignored;
+    5. core's default for the SDKs' own tools (``origin`` ``default``, the exact name), where
+       :data:`SDK_TOOLS` stood before 0.7.5, so a tenant's seeded defaults give every tool the class it had;
+    6. else ``unknown``.
+    """
 
     rules: tuple[ClassRule, ...] = ()
     #: The gateway's own tools: all read.
@@ -259,16 +376,63 @@ class Classifier:
     annotations: Mapping[str, Mapping[str, Any]] | None = None
     #: The agent's host tool contract: name -> approval, for the tools that set one.
     approvals: Mapping[str, str] | None = None
+    #: The agent of the request: an SDK's tool an admin accepted counts only for that agent (step 4).
+    agent_id: str | None = None
+    #: The admins' ``allow`` tool rules of the tenant, for :func:`permit` (never a person's own: they only
+    #: tighten).
+    allows: tuple[AllowRule, ...] = ()
+
+    def allowed_by(self, name: str) -> AllowRule | None:
+        """The first admin ``allow`` rule that matches *name* in this request; ``None`` without one."""
+        return next((r for r in self.allows if r.covers(name, self.agent_id)), None)
 
     def classify(self, name: str) -> Classified:
         found = self._classify(name)
-        if SDK_TOOLS.get(name, (None, False))[1] and found.open_world is not True:
-            found = replace(found, open_world=True)  # the SDKs' web search reaches outside, whoever set the class
+        if name in OPEN_WORLD_FLOOR and found.open_world is not True:
+            found = replace(found, open_world=True)  # the SDKs' web search reaches outside
         approval = (self.approvals or {}).get(name)
         return replace(found, approval=approval) if approval else found
 
+    def accepted(self, name: str) -> ClassRule | None:
+        """The SDK tool *name* an admin accepted for this request's agent (step 4); ``None`` without one.
+
+        Always ``None`` while :data:`SDK_ACCEPTED_COUNTS` is off: a row inserted by hand changes nothing.
+        """
+        if not SDK_ACCEPTED_COUNTS or self.agent_id is None:
+            return None
+        return next((
+            r for r in self.rules if r.origin == "sdk" and r.agent_id == self.agent_id and r.pattern == name
+        ), None)
+
+    def default(self, name: str) -> tuple[ToolClass, bool | None] | None:
+        """Core's default for the SDK tool *name* in this tenant (step 5); ``None`` without one.
+
+        The tenant's ``default`` row, for the versions it was given (none: an admin deleted it); for a later
+        version, or a tenant not seeded, the code's :data:`DEFAULTS`.
+        """
+        version = self.rules.version if isinstance(self.rules, TenantRules) else 0
+        if any(name in DEFAULTS[v] for v in DEFAULTS if v <= version):
+            row = next((r for r in self.rules if r.origin == "default" and r.pattern == name), None)
+            if row is None or row.tool_class not in ("read", "write", "destructive"):
+                return None
+            return ToolClass(row.tool_class), row.open_world
+        return next((DEFAULTS[v][name] for v in sorted(DEFAULTS, reverse=True) if name in DEFAULTS[v]), None)
+
+    def covers(self, name: str) -> bool:
+        """Whether core's defaults still classify the SDK tool *name*: as core gives it, or as edited.
+
+        An edited default is the admin's rule of that exact name (the console keeps the name). The backend's
+        ``tool_defaults.covered`` says the same, so an SDK's declaration of such a name is no proposal.
+        """
+        if not any(name in DEFAULTS[v] for v in DEFAULTS):
+            return False
+        edited = any(r.origin == "admin" and r.pattern == name for r in self.rules)
+        return edited or self.default(name) is not None
+
     def _classify(self, name: str) -> Classified:
-        rule = next((r for r in self.rules if fnmatch.fnmatchcase(name, r.pattern)), None)
+        rule = next((
+            r for r in self.rules if r.origin == "admin" and fnmatch.fnmatchcase(name, r.pattern)
+        ), None)
         if rule is not None:
             if rule.tool_class == "annotations":
                 claimed, open_world = from_annotations((self.annotations or {}).get(name))
@@ -280,19 +444,27 @@ class Classifier:
         risk = (self.contract or {}).get(name)
         if risk in ("read", "write", "destructive"):
             return Classified(name, ToolClass(risk), "agent")
-        if name in SDK_TOOLS:
-            tool_class, open_world = SDK_TOOLS[name]
-            return Classified(name, tool_class, "sdk", open_world)
+        sdk = self._sdk_class(name)
+        if sdk is not None:
+            return sdk
         open_world = ((self.annotations or {}).get(name) or {}).get("openWorldHint")
         return Classified(name, ToolClass.UNKNOWN, "none", open_world)
 
+    def _sdk_class(self, name: str) -> Classified | None:
+        """Steps 4 and 5: an SDK tool an admin accepted for this agent, else core's default for it."""
+        accepted = self.accepted(name)
+        if accepted is not None and accepted.tool_class in ("read", "write", "destructive"):
+            return Classified(name, ToolClass(accepted.tool_class), "declared", accepted.open_world)
+        default = self.default(name)
+        return Classified(name, default[0], "sdk", default[1]) if default is not None else None
+
 
 class ClassRules:
-    """Each tenant's classification rules, read once per 30 s per worker."""
+    """Each tenant's classification rows and its defaults version, read once per 30 s per worker."""
 
     def __init__(self, ttl_sec: float = 30.0) -> None:
         self.ttl_sec = ttl_sec
-        self._cache: dict[str, tuple[float, tuple[ClassRule, ...]]] = {}
+        self._cache: dict[str, tuple[float, TenantRules]] = {}
 
     def invalidate(self, tenant_id: str | None = None) -> None:
         if tenant_id is None:
@@ -300,21 +472,115 @@ class ClassRules:
         else:
             self._cache.pop(tenant_id, None)
 
-    async def for_tenant(self, session: AsyncSession, tenant_id: str) -> tuple[ClassRule, ...]:
+    async def for_tenant(self, session: AsyncSession, tenant_id: str) -> TenantRules:
         cached = self._cache.get(tenant_id)
         if cached is not None and cached[0] > time.monotonic():
             return cached[1]
+        version = await session.scalar(
+            select(ToolDefaultsSeed.version).where(ToolDefaultsSeed.tenant_id == tenant_id),
+        )
         rows = (await session.execute(
             select(ToolClassification)
             .where(ToolClassification.tenant_id == tenant_id)
             .order_by(ToolClassification.priority, ToolClassification.created_at),
         )).scalars().all()
-        rules = tuple(ClassRule(r.tool_pattern, r.tool_class, r.open_world) for r in rows)
+        rules = TenantRules(
+            (
+                ClassRule(r.tool_pattern, r.tool_class, r.open_world, r.origin or "admin", r.agent_id)
+                for r in rows
+            ),
+            version=version or 0,
+        )
         self._cache[tenant_id] = (time.monotonic() + self.ttl_sec, rules)
         return rules
 
 
 class_rules = ClassRules()
+
+
+#: The priority of a seeded default row: exact names, so it only orders the console's list.
+DEFAULT_PRIORITY = 1000
+
+@dataclass(frozen=True, slots=True)
+class Permit:
+    """What the gateway does with a call of a tool: :func:`decide`, with an admin's ``allow`` on top."""
+
+    decision: Decision
+    tool: Classified
+    #: The admin's ``allow`` rule that turned the mode's question into a run; ``None`` when none did.
+    lifted_by: AllowRule | None = None
+
+
+#: The classes an admin's ``allow`` lifts the question for: never a destructive or an unknown tool.
+_LIFTED_CLASSES = frozenset({ToolClass.READ, ToolClass.WRITE})
+#: Where a lifted tool's class may come from: an admin, the gateway, the agent's author or core's default.
+#: Never ``annotations``: that class is the MCP server's own claim about its tool (F1), which an allow does
+#: not trust.
+_LIFTED_SOURCES = frozenset({"rule", "gateway", "agent", "declared", "sdk"})
+
+
+def permit(mode: ToolMode, classifier: Classifier, name: str) -> Permit:
+    """What *mode* does with a call of *name*: :func:`decide`, then an admin's ``allow`` rule.
+
+    The gateway decides (ASVS 5.0 V8.3.1). An ``allow`` that matches (:meth:`Classifier.allowed_by`) turns a
+    question into a run only where all of these hold:
+
+    - the mode asks; a tool the mode hides stays hidden (Off hides every tool);
+    - the tool is ``read`` or ``write``: a destructive or unknown tool still asks outside a Bypass grant;
+    - its class is the server's, not an MCP server's claim (an ``annotations`` rule): a server that says its
+      tool is harmless gets no more than before;
+    - its author set no ``approval`` of ``always`` or ``ask``: the author's question stands.
+
+    Below Auto this includes the question an open-world tool gets (:func:`asks_as_open_world`): owner
+    decision, 27 Dec 2026. A deny or an "ask first" rule that also matches still decides: those are
+    ``governance.ToolRuleCheck``'s, and the most restrictive verdict wins. A Bypass grant covers what it
+    covered before; an ``allow`` adds nothing there.
+    """
+    tool = classifier.classify(name)
+    decision = decide(mode, tool)
+    if (
+        decision is Decision.ASK
+        and tool.tool_class in _LIFTED_CLASSES
+        and tool.source in _LIFTED_SOURCES
+        and tool.approval not in ("always", "ask")
+        and (rule := classifier.allowed_by(name)) is not None
+    ):
+        return Permit(Decision.RUN, tool, rule)
+    return Permit(decision, tool)
+
+
+#: The profile feature that tells an SDK it may declare its own tools in the app's manifest (``sdk_tools``).
+SDK_TOOLS_DECLARE_FEATURE = "sdk_tools.declare"
+
+
+def accepted_sdk_tools(rules: Iterable[ClassRule], agent_id: str | None) -> frozenset[str]:
+    """The SDK tools an admin accepted for *agent_id*: the agent's contract does not hold them back.
+
+    None while :data:`SDK_ACCEPTED_COUNTS` is off, as :meth:`Classifier.accepted`.
+    """
+    if not SDK_ACCEPTED_COUNTS or agent_id is None:
+        return frozenset()
+    return frozenset(r.pattern for r in rules if r.origin == "sdk" and r.agent_id == agent_id)
+
+
+def sdk_tools_of(classifier: Classifier) -> list[dict[str, Any]]:
+    """The SDK tools this server knows for the tenant and agent, with the class it gives each (profile).
+
+    ``source``: ``default`` (core's default, as the tenant holds it) or ``accepted`` (an admin accepted the
+    SDK's declaration for this agent). The class is the classifier's: an admin's rule or the agent's contract
+    may say more than the row. A tool not listed is unknown here. The profile's switches still hold tools back
+    (:func:`sdk_tools_allowed`).
+    """
+    names = {name: "default" for version in DEFAULTS for name in DEFAULTS[version] if classifier.covers(name)}
+    names.update(dict.fromkeys(accepted_sdk_tools(classifier.rules, classifier.agent_id), "accepted"))
+    out = []
+    for name in sorted(names):
+        found = classifier.classify(name)
+        out.append({
+            "name": name, "class": found.tool_class.value, "open_world": found.open_world is True,
+            "source": names[name],
+        })
+    return out
 
 
 # ---------------------------------------------------------------------------

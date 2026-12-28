@@ -36,6 +36,7 @@ import TranslateIcon from "@mui/icons-material/Translate";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import SchoolIcon from "@mui/icons-material/School";
 import DataUsageIcon from "@mui/icons-material/DataUsage";
+import RuleIcon from "@mui/icons-material/Rule";
 
 import AgentAvatar from "~/components/AgentAvatar";
 import { NavLogoButton } from "~/components/NavLogoButton";
@@ -325,6 +326,12 @@ export function AdminTopbar({
               label: t("usage.my.menu"),
               icon: <DataUsageIcon fontSize="small" />,
               onClick: () => navigate("/usage"),
+            },
+            {
+              key: "tool-rules",
+              label: t("account.tool_rules.menu"),
+              icon: <RuleIcon fontSize="small" />,
+              onClick: () => navigate("/my-tool-rules"),
             },
           ]}
         />

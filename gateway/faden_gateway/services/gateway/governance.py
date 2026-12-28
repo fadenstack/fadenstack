@@ -51,12 +51,14 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Literal, Protocol
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from faden_gateway.db.models.gateway import GovernanceKey, PolicyDecisionRecord, ToolRule
 from faden_gateway.db.storable import fitted
+from faden_gateway.services.gateway import tool_classes
 from faden_gateway.services.gateway.errors import GatewayError
 
 logger = logging.getLogger(__name__)
@@ -90,13 +92,15 @@ class GovernanceContext:
 class GovernanceDecision:
     """An objection."""
 
-    outcome: Literal["block", "approval_required"]
+    outcome: Literal["block", "approval_required", "allowed"]
     policy_id: str
     category: str
     #: Shown to the user.
     message: str
     #: The policy's name: for admins and auditors, never shown to the user.
     policy_name: str | None = None
+    #: What decided, for the client (``decidedBy``): a tool rule's level, action, pattern and id, or the mode.
+    decided_by: Mapping[str, Any] | None = None
 
 
 class GovernanceCheck(Protocol):
@@ -191,6 +195,30 @@ class Rule:
     action: str
     message: str
     category: str
+    #: ``tenant``: an admin's rule; ``user``: the person's own (only ``deny`` or ``approval_required``).
+    scope: str = "tenant"
+    #: The rule holds for this agent only; ``None``: for every agent and plain chats.
+    agent_id: str | None = None
+
+    def applies(self, tool_id: str, agent_id: str | None) -> bool:
+        """Whether the rule matches *tool_id* in a request of *agent_id*."""
+        for_agent = self.agent_id is None or self.agent_id == agent_id
+        return for_agent and fnmatch.fnmatchcase(tool_id, self.pattern)
+
+    def decided_by(self) -> dict[str, Any]:
+        """The rule as the client hears what decided (``decidedBy``): level, action, pattern and id."""
+        level = "user" if self.scope == "user" else "admin"
+        return {
+            "kind": "rule", "level": level, "action": self.action, "pattern": self.pattern, "ruleId": self.id,
+        }
+
+    def reason(self) -> str:
+        """What the user is told: the rule's message, and which rule it is (pattern and level)."""
+        if self.scope == "user":
+            if self.action == "deny":
+                return f'You switched this tool off (your rule "{self.pattern}").'
+            return f'You asked to approve this tool before it runs (your rule "{self.pattern}").'
+        return f'{self.message} (rule "{self.pattern}", set by your administrator)'
 
 
 #: Among the rules that match a tool, deny wins, then "Ask first", then allow.
@@ -198,12 +226,14 @@ _RULE_ORDER = {"deny": 0, "approval_required": 1, "allow": 2}
 
 
 class ToolRuleCheck:
-    """The tenant's tool rules (``llm_gateway_tool_rule``): deny wins, then "Ask first", then allow.
+    """The tool rules (``llm_gateway_tool_rule``) of the tenant and the person: deny wins, then "Ask first".
 
-    The action decides, whatever the priority, so an ``allow`` never switches off a deny or an "Ask first"
-    that also matches (ASVS 5.0 V8.2.1: a tool the admin denied runs for nobody). Priority orders rules of
-    the same action: the first of them gives the message. An ``allow`` is only on older rules (the admin
-    API takes no new one) and changes nothing.
+    The action decides, whatever the priority or level, so an ``allow`` never switches off a deny or an "Ask
+    first" that also matches (ASVS 5.0 V8.2.1: a tool the admin denied runs for nobody), and a person's own
+    rule can deny or ask where the admin's allows. Priority orders rules of the same action: the first of
+    them gives the message. A rule bound to an agent holds in that agent's requests only. An admin's
+    ``allow`` is not decided here: it lifts the mode's question (``tool_classes.permit``, :meth:`allows`).
+    The reason names the rule that decided, its pattern and level (``Rule.reason``, ``decidedBy``).
     """
 
     name = "tool_rules"
@@ -215,22 +245,68 @@ class ToolRuleCheck:
     def __init__(self, rules: Sequence[Rule]) -> None:
         self.rules = rules
 
-    def match(self, tool_id: str) -> Rule | None:
-        matching = (r for r in self.rules if fnmatch.fnmatchcase(tool_id, r.pattern))
+    def match(self, tool_id: str, agent_id: str | None = None) -> Rule | None:
+        matching = (r for r in self.rules if r.applies(tool_id, agent_id))
         return min(matching, key=lambda r: _RULE_ORDER.get(r.action, len(_RULE_ORDER)), default=None)
 
+    def allows(self) -> tuple[tool_classes.AllowRule, ...]:
+        """The admins' ``allow`` rules, for ``tool_classes.permit``; a person's own never allows (F6).
+
+        An allow whose pattern does not name its tools (``tool_classes.names_its_tools``: ``mcp.*``, ``we*``)
+        lifts nothing, whoever wrote the row: the backend refuses to save one (ASVS 5.0 V2.2.1).
+        """
+        found = [r for r in self.rules if r.action == "allow" and r.scope == "tenant"]
+        for wide in (r for r in found if not tool_classes.names_its_tools(r.pattern)):
+            logger.warning("Allow rule %s lifts nothing: its pattern %r spans too many tools", wide.id,
+                           wide.pattern)
+        return tuple(
+            tool_classes.AllowRule(id=r.id, pattern=r.pattern, agent_id=r.agent_id, name=r.name)
+            for r in found if tool_classes.names_its_tools(r.pattern)
+        )
+
     async def check(self, ctx: GovernanceContext) -> GovernanceDecision | None:
-        rule = self.match(ctx.tool_id or "")
+        rule = self.match(ctx.tool_id or "", ctx.agent_id)
         if rule is None or rule.action not in ("deny", "approval_required"):
             return None
         return GovernanceDecision(
             outcome="block" if rule.action == "deny" else "approval_required",
-            policy_id=rule.id, category=rule.category, message=rule.message, policy_name=rule.name,
+            policy_id=rule.id, category=rule.category, message=rule.reason(), policy_name=rule.name,
+            decided_by=rule.decided_by(),
+        )
+
+
+#: What a failed read of the rules raises: the database's errors and the network's. Anything else is a fault
+#: in the code, which ends the request refused instead of asking.
+UNREADABLE_ERRORS: tuple[type[BaseException], ...] = (SQLAlchemyError, OSError)
+
+
+class UnreadableRulesCheck:
+    """The tool rules could not be read: every tool call asks, for that call alone (ASVS 5.0 V16.5.3).
+
+    Owner decision, 28 Dec 2026: while the rules cannot be read, a call asks; it is not refused. Nothing runs
+    unasked while a deny or an "Ask first" may be missed, but the person may approve a call that an unseen
+    deny would have refused. A call the mode hides stays refused: the most restrictive verdict wins. Its
+    question is a floor item (any check but the mode's): no grant, Bypass included, and no approval for the
+    chat answers it. Its reason and its decision record say that the rules were unreadable
+    (``category`` ``unavailable``, ``decidedBy.kind`` ``unavailable``).
+    """
+
+    name = "tool_rules"
+    stages = frozenset({GovernanceStage.TOOL})
+    output_window_chars = 0
+    fail_closed = True
+
+    async def check(self, ctx: GovernanceContext) -> GovernanceDecision | None:
+        return GovernanceDecision(
+            outcome="approval_required", policy_id=f"{self.name}:{UNAVAILABLE}", category=UNAVAILABLE,
+            message="Your administrator's tool rules could not be read right now, so this tool asks first.",
+            policy_name="Tool rules unreadable",
+            decided_by={"kind": "unavailable"},
         )
 
 
 class ToolRules:
-    """Each tenant's tool rules, read whenever calls are checked, by default.
+    """Each tenant's tool rules and each person's own, read whenever calls are checked, by default.
 
     They decide whether a tool may run, so a rule changed holds for the next call that runs, in every worker
     (ASVS 5.0 V8.3.2): a request reads them as it starts, again at each tool round, and again after the user
@@ -240,30 +316,45 @@ class ToolRules:
 
     def __init__(self, ttl_sec: float = 0.0) -> None:
         self.ttl_sec = ttl_sec
-        self._cache: dict[str, tuple[float, tuple[Rule, ...]]] = {}
+        self._cache: dict[tuple[str, str | None], tuple[float, tuple[Rule, ...]]] = {}
 
     def invalidate(self, tenant_id: str | None = None) -> None:
         if tenant_id is None:
             self._cache.clear()
         else:
-            self._cache.pop(tenant_id, None)
+            for key in [k for k in self._cache if k[0] == tenant_id]:
+                self._cache.pop(key, None)
 
-    async def for_tenant(self, session: AsyncSession, tenant_id: str) -> tuple[Rule, ...]:
-        cached = self._cache.get(tenant_id)
+    async def for_tenant(
+        self, session: AsyncSession, tenant_id: str, user_id: str | None = None,
+    ) -> tuple[Rule, ...]:
+        """The tenant's admin rules, and *user_id*'s own rules, enabled, by priority.
+
+        A person's own rules hold in every tenant they work in: they only deny or ask first, so they only
+        tighten. One that says anything else is ignored (F6: a person never allows; the database refuses it
+        too, ``ck_tool_rule_user``).
+        """
+        key = (tenant_id, user_id)
+        cached = self._cache.get(key)
         if cached is not None and cached[0] > time.monotonic():
             return cached[1]
+        whose = and_(ToolRule.scope == "tenant", ToolRule.tenant_id == tenant_id)
+        if user_id:
+            whose = or_(whose, and_(ToolRule.scope == "user", ToolRule.user_id == user_id))
         rows = (await session.execute(
             select(ToolRule)
-            .where(ToolRule.tenant_id == tenant_id, ToolRule.enabled.is_(True))
+            .where(whose, ToolRule.enabled.is_(True))
             .order_by(ToolRule.priority, ToolRule.created_at)
             .execution_options(populate_existing=True),  # not the rows this request session read before
         )).scalars().all()
         rules = tuple(
             Rule(id=str(r.id), name=r.name, pattern=r.tool_pattern, action=r.action,
-                 message=r.message, category=r.category)
+                 message=r.message, category=r.category, scope=r.scope, agent_id=r.agent_id)
             for r in rows
+            if r.scope == "tenant" or r.action in ("deny", "approval_required")
         )
-        self._cache[tenant_id] = (time.monotonic() + self.ttl_sec, rules)
+        if self.ttl_sec > 0:  # nothing kept that is never read again (ASVS 5.0 V15.2.2)
+            self._cache[key] = (time.monotonic() + self.ttl_sec, rules)
         return rules
 
 
@@ -438,14 +529,20 @@ def governance_event(governance: dict[str, Any]) -> dict[str, Any]:
     return {"type": "CUSTOM", "name": "faden.governance", "value": governance}
 
 
+def _decided_by(decided_by: Mapping[str, Any] | None) -> dict[str, Any]:
+    """``decidedBy`` for an event, when something says what decided; older clients ignore it."""
+    return {"decidedBy": dict(decided_by)} if decided_by else {}
+
+
 def tool_denied_event(
     call: Mapping[str, Any], name: str, message: str, decision_id: uuid.UUID | None,
-    *, index: int | None = None,
+    *, index: int | None = None, decided_by: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A refused tool call (or a client tool not offered), as a Faden event.
 
     *index* (``toolCallIndex``): the call's place in its round, sent when the model gave the call no id of
-    its own, so a client can tell two such calls apart (``tool_stream.assign_ids``).
+    its own, so a client can tell two such calls apart (``tool_stream.assign_ids``). *decided_by*
+    (``decidedBy``): the rule that refused it, its level and pattern, or the mode (F12).
     """
     return {"type": "CUSTOM", "name": "faden.tool_denied", "value": {
         "toolCallId": call.get("id", ""),
@@ -453,6 +550,7 @@ def tool_denied_event(
         "message": message,
         "decisionId": str(decision_id) if decision_id else None,
         **({"toolCallIndex": index} if index is not None else {}),
+        **_decided_by(decided_by),
     }}
 
 
@@ -464,6 +562,7 @@ def approval_event(
     approval_id: str, call: Mapping[str, Any], name: str, message: str, timeout_s: float,
     *, tool_class: str = "unknown", rule: bool = True, open_world: bool = False,
     arguments: str | None = None, arguments_sha256: str | None = None, index: int | None = None,
+    decided_by: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A gateway tool call waits for the user: answer at ``/v1/approvals/{approvalId}``.
 
@@ -475,7 +574,8 @@ def approval_event(
     *arguments* (sdk/51 8.10): the call's arguments as the person's app gets them anyway in
     ``faden.gateway_round`` (PII values put back), so the card shows what is approved; cut at
     :data:`APPROVAL_ARGUMENTS_CHARS` (``argumentsTruncated``). *arguments_sha256*: SHA-256 of the whole
-    text, which the decision record keeps and the device's audit log takes.
+    text, which the decision record keeps and the device's audit log takes. *decided_by* (``decidedBy``): what
+    asks -- a tool rule with its level and pattern, the mode, or the agent's author (F12).
     """
     shown = {}
     if arguments is not None:
@@ -493,12 +593,14 @@ def approval_event(
         **({"openWorld": True} if open_world else {}),
         **shown,
         **({"toolCallIndex": index} if index is not None else {}),
+        **_decided_by(decided_by),
     }}
 
 
 def client_approval_event(
     call: Mapping[str, Any], name: str, message: str, decision_id: uuid.UUID | None,
     *, tool_class: str, rule: bool, open_world: bool = False, index: int | None = None,
+    decided_by: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """A call of the client's own tool the user must approve first: the client asks; nothing waits here.
 
@@ -514,7 +616,24 @@ def client_approval_event(
         "rule": rule,
         **({"openWorld": True} if open_world else {}),
         **({"toolCallIndex": index} if index is not None else {}),
+        **_decided_by(decided_by),
     }}
+
+
+def lifted_verdict(rule: tool_classes.AllowRule) -> Verdict:
+    """The record of a call that ran without asking because an admin's ``allow`` rule lifted the question.
+
+    Its policy is the rule (id, name, pattern), so Governance > decisions shows which rule let it run (F12).
+    """
+    decision = GovernanceDecision(
+        outcome="allowed", policy_id=rule.id, category="tool_rule", policy_name=rule.name or None,
+        message=f'Ran without asking: administrator rule "{rule.pattern}" (allow).',
+        decided_by={
+            "kind": "rule", "level": "admin", "action": "allow", "pattern": rule.pattern, "ruleId": rule.id,
+        },
+    )
+    reasons = [{"check": "tool_mode", "outcome": "allowed", "policy_id": rule.id, "category": "tool_rule"}]
+    return Verdict(decision=decision, check="tool_mode", reasons=reasons)
 
 
 def denied_result(name: str, message: str, *, unchecked: bool = False) -> str:

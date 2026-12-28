@@ -5010,7 +5010,7 @@
     "priority_help": "La plus basse est essayée en premier ; la première règle qui correspond décide.",
     "rules": {
       "title": "Règles d'outils",
-      "description": "Interdire un outil ou demander à l'utilisateur avant son exécution, par nom. Elles s'appliquent à chaque chat et à chaque agent. Si plusieurs règles correspondent, « Interdire » l'emporte sur « Demander d'abord », quelle que soit la priorité.",
+      "description": "Interdire un outil, demander à l'utilisateur avant son exécution ou l'autoriser, par nom. Une règle vaut pour chaque agent et chaque chat, ou pour un seul agent. Si plusieurs règles correspondent, « Interdire » l'emporte, puis « Demander d'abord », quelle que soit la priorité.",
       "priority_help": "Ordonne les règles de même action : la première donne le message. « Interdire » l'emporte toujours sur « Demander d'abord ».",
       "add": "Ajouter une règle",
       "create_title": "Nouvelle règle d'outil",
@@ -5029,8 +5029,16 @@
       "category": "Catégorie",
       "enabled": "Active",
       "off": "Désactivée",
-      "no_effect": "Sans effet",
-      "allow_gone": "« Autoriser » n'existe plus : cela ne changeait rien, car un « Interdire » ou « Demander d'abord » qui correspond l'emporte. Passez cette règle à « Interdire » ou « Demander d'abord », ou supprimez-la. Pour qu'un outil s'exécute sans demander, donnez-lui une classe d'outil."
+      "allow_help": "Laisse un outil de lecture ou d'écriture s'exécuter sans la question du mode d'outils. Un outil destructif ou non classé demande toujours.",
+      "allow_open_world_note": "Pour un outil qui sort de votre organisation, comme la recherche web, « Autoriser » signifie qu'il s'exécute sans demander, aussi en mode « Demander ». Ce qu'il envoie quitte alors votre organisation sans question.",
+      "allow_every_tool": "Une autorisation nomme les outils qu'elle vise : le motif commence par au moins 3 caractères avant tout * (web_search, mcp.github.*).",
+      "allow_every_server": "Une autorisation pour des outils MCP nomme le serveur avant tout * (mcp.github.*, pas mcp.*).",
+      "agent": "Agent",
+      "agent_help": "Laisser vide pour chaque agent et chaque chat, ou saisir l'adresse ou l'ID d'un agent.",
+      "every_agent": "Chaque agent",
+      "legacy_allow": "Désactivée à la mise à jour",
+      "legacy_allow_help": "Une règle d'autorisation antérieure à la version 0.7.5. Elle n'avait alors aucun effet, la mise à jour l'a donc désactivée. Vérifiez-la, puis activez-la ou supprimez-la.",
+      "reenable_help": "Ne l'activez que si ces outils doivent s'exécuter sans demander."
     },
     "classes": {
       "title": "Classes d'outils",
@@ -5049,7 +5057,31 @@
       "open_world": "Agit à l'extérieur",
       "open_world_help": "Si l'outil agit au-delà de l'organisation. Enregistré et affiché.",
       "open_world_unset": "Non précisé",
-      "note": "Note"
+      "note": "Note",
+      "origin": "Origine",
+      "origin_admin": "Votre règle",
+      "origin_default": "Par défaut",
+      "origin_sdk": "Accepté depuis le SDK",
+      "edit_default_note": "En enregistrant, cette règle devient la vôtre. Elle passe alors avant le contrat de l'agent.",
+      "agent": "Agent",
+      "sdk_title": "Outils proposés par les SDK",
+      "sdk_description": "Ce que les SDK proposent pour leurs propres outils. Dans cette version, aucun ne peut être accepté, car un outil d'une app ou d'un serveur MCP local peut porter le même nom. Un outil proposé reste non classé et demande avant de s'exécuter.",
+      "sdk_empty": "Aucune application n'a proposé d'outils de SDK.",
+      "sdk_tool": "Outil",
+      "sdk_declared_class": "Classe proposée",
+      "sdk_declared_by": "SDK",
+      "sdk_status": "Statut",
+      "sdk_status_proposed": "Proposé",
+      "sdk_status_accepted": "Accepté",
+      "sdk_status_changed": "Modifié",
+      "sdk_accept": "Accepter",
+      "sdk_accept_title": "Accepter l'outil du SDK",
+      "sdk_accept_help": "La classe choisie vaut pour cet agent et ce nom exact. Un outil renommé n'est de nouveau pas classé.",
+      "sdk_lower_warning": "Cette classe est inférieure à celle que propose le SDK.",
+      "sdk_variants_disagree": "Apps en désaccord",
+      "sdk_variants_disagree_help": "Les manifestes de cette version de l'app proposent des classes ou des portées différentes pour cet outil. La plus stricte est affichée.",
+      "sdk_not_acceptable": "Reste non classé",
+      "sdk_not_acceptable_help": "Aucun outil de SDK ne peut être accepté dans cette version. Un outil d'une app ou d'un serveur MCP local peut porter le même nom, et la classe s'appliquerait aussi à lui. L'outil demande avant de s'exécuter."
     },
     "decisions": {
       "title": "Décisions",
@@ -5077,7 +5109,8 @@
         "approval_required": "Approbation requise",
         "approved": "Approuvé",
         "rejected": "Refusé",
-        "expired": "Expiré"
+        "expired": "Expiré",
+        "allowed": "Autorisé par une règle"
       }
     },
     "grants": {
@@ -6208,6 +6241,30 @@
     "models_copying": "Copie…",
     "models_delete_failed": "Impossible de supprimer le modèle : {{error}}",
     "models_load_failed": "Impossible de charger les modèles de ce Mac : {{error}}"
+  },
+  "account": {
+    "tool_rules": {
+      "menu": "Mes règles d'outils",
+      "title": "Mes règles d'outils",
+      "subtitle": "Demander avant qu'un outil s'exécute, ou le désactiver, dans vos propres chats et agents.",
+      "back": "Retour",
+      "description": "Vos règles ne peuvent que rendre les choses plus strictes. Les règles de votre administrateur s'appliquent toujours, et vous ne pouvez pas autoriser un outil ici. Une modification s'applique dès votre prochain appel d'outil.",
+      "empty": "Aucune règle personnelle : les outils s'exécutent comme votre administrateur les a réglés.",
+      "add": "Ajouter une règle",
+      "create_title": "Nouvelle règle",
+      "remove_title": "Supprimer cette règle ?",
+      "pattern": "Outil",
+      "pattern_help": "Un nom d'outil, ou un motif avec * : web_search, own-planner__*.",
+      "action_label": "Action",
+      "action": {
+        "approval_required": "Demander d'abord",
+        "deny": "Désactiver"
+      },
+      "action_help": "Demander d'abord : vous confirmez chaque appel. Désactiver : l'outil ne s'exécute pas.",
+      "agent": "Agent",
+      "agent_help": "Laisser vide pour tous vos agents et chats, ou saisir l'adresse ou l'ID d'un agent.",
+      "every_agent": "Tous les agents"
+    }
   },
   "server_certificate": {
     "intro": "Les appareils qui ouvrent ce serveur en HTTPS doivent faire confiance à son certificat. Si le serveur utilise sa propre autorité de certification, installez le certificat de cette autorité une fois sur chaque appareil. Les navigateurs et les applications se connectent alors sans avertissement.",

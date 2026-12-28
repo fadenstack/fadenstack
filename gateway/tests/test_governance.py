@@ -349,7 +349,14 @@ async def test_a_refused_tool_call_is_told_to_the_model_and_to_the_client(
     assert told["role"] == "tool" and "The knowledge base is closed this week." in told["content"]
     [denied] = [e for e in _faden(r.text) if e.get("name") == "faden.tool_denied"]
     assert denied["value"]["toolCallName"] == "knowledge_search" and denied["value"]["toolCallId"] == "call_1"
-    assert denied["value"]["message"] == "The knowledge base is closed this week."
+    # The reason names the rule that decided, its pattern and level (F12).
+    assert denied["value"]["message"] == (
+        'The knowledge base is closed this week. (rule "knowledge_*", set by your administrator)'
+    )
+    assert denied["value"]["decidedBy"] == {
+        "kind": "rule", "level": "admin", "action": "deny", "pattern": "knowledge_*",
+        "ruleId": denied["value"]["decidedBy"]["ruleId"],
+    }
     assert _text(r.text) == "I could not search."
     [decision] = await _decisions(db_session)
     assert (decision.stage, decision.tool_id, decision.outcome) == ("tool", "knowledge_search", "block")
@@ -387,6 +394,10 @@ async def test_a_rule_in_another_tenant_does_not_apply(
 # -- rule precedence (38 D13, 39 F3): deny wins, then "Ask first", then allow ----------------------
 
 
+#: What the user is told about an "Ask first" rule of these tests: its message, and which rule it is (F12).
+_ASK_SAID = 'Searching needs your OK. (rule "knowledge_search", set by your administrator)'
+
+
 def _rules(*specs: tuple[str, str, str]) -> gov.ToolRuleCheck:
     """Rules in priority order, each ``(pattern, action, message)``; their ids are r1, r2, ..."""
     return gov.ToolRuleCheck([
@@ -418,7 +429,9 @@ async def test_a_deny_wins_then_ask_first_then_allow_whatever_the_priority(
     ctx = gov.GovernanceContext(stage=gov.GovernanceStage.TOOL, tenant_id="t", user_id="u", agent_id=None,
                                 session_id=None, request_id="r", tool_id="mcp.github.delete_repo")
     decision = await _rules(*specs).check(ctx)
-    assert (decision and (decision.outcome, decision.policy_id, decision.message)) == expected
+    rule = '(rule "mcp.github.delete_repo", set by your administrator)'
+    said = expected and (*expected[:2], f"{expected[2]} {rule}")
+    assert (decision and (decision.outcome, decision.policy_id, decision.message)) == said
 
 
 @pytest.mark.anyio
@@ -437,7 +450,8 @@ async def test_a_deny_ordered_behind_an_allow_still_refuses_the_call(
     assert knowledge.searches == [], "not run"
     assert "Searching is closed this week." in model.sent[1]["messages"][-1]["content"]
     [denied] = [e for e in _faden(r.text) if e.get("name") == "faden.tool_denied"]
-    assert denied["value"]["message"] == "Searching is closed this week."
+    said = 'Searching is closed this week. (rule "knowledge_search", set by your administrator)'
+    assert denied["value"]["message"] == said
 
 
 @pytest.mark.anyio
@@ -456,7 +470,8 @@ async def test_an_ask_first_ordered_behind_an_allow_still_asks(
     r, answered = await asyncio.gather(ask, _approve_when_asked(client, True))
     assert answered == 200
     [asked] = [e for e in _faden(r.text) if e.get("name") == "faden.approval_required"]
-    assert asked["value"]["message"] == "Searching needs your OK." and len(knowledge.searches) == 1
+    assert asked["value"]["message"] == _ASK_SAID and len(knowledge.searches) == 1
+    assert asked["value"]["decidedBy"]["pattern"] == "knowledge_search", "the card names the rule (F12)"
 
 
 async def _approve_when_asked(client: AsyncClient, approved: bool, token: str | None = None) -> int:
@@ -486,7 +501,7 @@ async def test_a_tool_that_needs_approval_waits_for_the_user(
     r, answered = await asyncio.gather(ask, _approve_when_asked(client, approved))
     assert answered == 200
     [asked] = [e for e in _faden(r.text) if e.get("name") == "faden.approval_required"]
-    assert asked["value"]["toolCallName"] == "knowledge_search" and asked["value"]["message"] == "Searching needs your OK."
+    assert asked["value"]["toolCallName"] == "knowledge_search" and asked["value"]["message"] == _ASK_SAID
     told = model.sent[1]["messages"][-1]["content"]
     if approved:
         assert len(knowledge.searches) == 1 and "handbook.pdf" in told
@@ -543,12 +558,16 @@ async def test_a_rule_turned_to_deny_while_the_user_was_asked_refuses_the_approv
     })
     r, answered = await asyncio.wait_for(asyncio.gather(ask, deny_then_approve()), 10)
     assert answered == 200 and knowledge.searches == [], "approved, then denied before it ran"
-    changed = "The tool policy changed before this call ran: Searching is closed now."
+    changed = (
+        "The tool policy changed before this call ran: Searching is closed now. "
+        '(rule "knowledge_search", set by your administrator)'
+    )
     assert changed in model.sent[1]["messages"][-1]["content"]
     [denied] = [e for e in _faden(r.text) if e.get("name") == "faden.tool_denied"]
     assert denied["value"]["message"] == changed
     assert {(d.outcome, d.message) for d in await _decisions(db_session)} == {
-        ("approved", "Searching needs your OK."), ("block", "Searching is closed now."),
+        ("approved", _ASK_SAID),
+        ("block", 'Searching is closed now. (rule "knowledge_search", set by your administrator)'),
     }
 
 

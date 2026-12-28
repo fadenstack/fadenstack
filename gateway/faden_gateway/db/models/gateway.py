@@ -5,6 +5,7 @@ from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -1315,28 +1316,55 @@ class ApprovalGrantChange(Base):
     changed_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
 
+#: Whose a tool rule is (``ToolRule.scope``): an admin's for the tenant, or one person's own.
+TOOL_RULE_SCOPES = ("tenant", "user")
+
+
 class ToolRule(Base):
-    """A tenant's rule for tools the gateway runs or a client offers.
+    """A rule for tools the gateway runs or a client offers: an admin's for the tenant, or a person's own.
 
     ``message`` is what the user is told; ``name`` is for admins and
     auditors. Of the rules that match, a deny wins, then ``approval_required``,
     then ``allow``, whatever the ``priority``; it orders rules of one action.
+    A person's own rule (``scope`` ``user``) only asks first or denies: it tightens, never loosens. Its
+    ``tenant_id`` is ``user:`` and the person's id, a value no tenant has: a release that reads rules by
+    tenant alone, and does not know ``scope`` (0.7.4.1), never takes it for an admin's rule.
     """
 
     __tablename__ = "llm_gateway_tool_rule"
+    __table_args__ = (
+        CheckConstraint("scope IN ('tenant', 'user')", name="ck_tool_rule_scope"),
+        CheckConstraint(
+            "(scope = 'user') = (user_id IS NOT NULL) "
+            "AND (scope <> 'user' OR action IN ('deny', 'approval_required'))",
+            name="ck_tool_rule_user",
+        ),
+        CheckConstraint("scope <> 'user' OR tenant_id = 'user:' || user_id", name="ck_tool_rule_user_tenant"),
+        Index("ix_tool_rule_user", "scope", "user_id"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
     name: Mapped[str] = mapped_column(String(256), nullable=False)
     #: A glob over tool names: ``mcp_github__*``, ``knowledge_search``, ``*``.
     tool_pattern: Mapped[str] = mapped_column(String(256), nullable=False)
-    #: ``deny`` or ``approval_required``. Older rows may say ``allow``, which changes nothing; the
-    #: admin API takes no new one.
+    #: ``deny``, ``approval_required`` or ``allow`` (an admin's only: lifts the mode's question for read and
+    #: write tools, ``tool_classes.permit``). Rows that said ``allow`` before 0.7.5 were switched off.
     action: Mapped[str] = mapped_column(String(32), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     category: Mapped[str] = mapped_column(String(64), nullable=False, default="tool_rule")
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    #: ``tenant`` (an admin's rule) or ``user`` (:data:`TOOL_RULE_SCOPES`).
+    scope: Mapped[str] = mapped_column(String(8), nullable=False, default="tenant", server_default="tenant")
+    #: For a person's own rule: whose (the sign-in's ``sub``).
+    user_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: The rule holds for this agent only; ``None``: for every agent and plain chats.
+    agent_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: Why the rule is off when the system switched it off: ``legacy_allow`` (the 0.7.5 upgrade).
+    disabled_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(),
     )
@@ -1345,27 +1373,77 @@ class ToolRule(Base):
     )
 
 
+#: Where a classification row comes from (``ToolClassification.origin``).
+TOOL_CLASS_ORIGINS = ("admin", "default", "sdk")
+
+
 class ToolClassification(Base):
-    """An admin's word on what tools do: their class, or "trust the server's annotations".
+    """A word on what tools do: their class, or "trust the server's annotations".
 
     ``tool_class`` is ``read``, ``write``, ``destructive`` or ``annotations``;
     the lowest ``priority`` that matches decides. ``open_world`` is recorded
     and shown; no mode acts on it yet.
+
+    ``origin`` says whose word it is (``tool_classes.Classifier`` tries them in this order, with the gateway's
+    own tools and the agent's contract between the first and the others):
+
+    - ``admin``: an admin's rule, a glob, tried first;
+    - ``sdk``: an SDK's own tool an admin accepted for one agent (``agent_id``), by its exact name. An SDK's
+      declaration in the app's manifest is only a proposal until then (ASVS 5.0 V8.3.1);
+    - ``default``: core's word on the SDKs' own tools, seeded per tenant (``tool_classes.DEFAULTS``) where the
+      gateway's constant was. An admin may change it (it becomes ``admin``) or delete it (then the tool is
+      unknown).
     """
 
     __tablename__ = "llm_gateway_tool_classification"
+    __table_args__ = (
+        CheckConstraint("origin IN ('admin', 'default', 'sdk')", name="ck_tool_class_origin"),
+        CheckConstraint("(origin = 'sdk') = (agent_id IS NOT NULL)", name="ck_tool_class_sdk_agent"),
+        Index(
+            "uq_tool_class_default", "tenant_id", "tool_pattern", unique=True,
+            postgresql_where=text("origin = 'default'"), sqlite_where=text("origin = 'default'"),
+        ),
+        Index(
+            "uq_tool_class_sdk", "tenant_id", "agent_id", "tool_pattern", unique=True,
+            postgresql_where=text("origin = 'sdk'"), sqlite_where=text("origin = 'sdk'"),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tenant_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
-    #: A glob over tool names: ``mcp.github.*``, ``read_page``.
+    #: A glob over tool names: ``mcp.github.*``, ``read_page``. An exact name for ``default`` and ``sdk``.
     tool_pattern: Mapped[str] = mapped_column(String(256), nullable=False)
     tool_class: Mapped[str] = mapped_column(String(16), nullable=False)
     open_world: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     priority: Mapped[int] = mapped_column(Integer, nullable=False, default=100)
+    #: ``admin``, ``default`` or ``sdk`` (:data:`TOOL_CLASS_ORIGINS`).
+    origin: Mapped[str] = mapped_column(String(16), nullable=False, default="admin", server_default="admin")
+    #: For ``sdk`` only: the agent the admin accepted the SDK's tool for; another agent's call stays unknown.
+    agent_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: For ``sdk`` only: the SDK that declared it (language and version), as its manifest said; for display.
+    declared_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: The console user who made (or accepted) it, and who changed it last; ``None`` for seeded rows.
+    created_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(),
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now(),
+    )
+
+
+class ToolDefaultsSeed(Base):
+    """Which version of core's tool defaults a tenant was given (``tool_classes.DEFAULTS``).
+
+    Seeding adds only the defaults of later versions, so one an admin deleted does not come back.
+    """
+
+    __tablename__ = "llm_gateway_tool_defaults_seed"
+
+    tenant_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    seeded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(),
     )

@@ -5010,7 +5010,7 @@
     "priority_help": "数值越低越先尝试；第一条匹配的规则生效。",
     "rules": {
       "title": "工具规则",
-      "description": "按名称禁止某个工具，或在其运行前询问用户。适用于每个聊天和每个智能体。多条规则匹配时，不论优先级，“禁止”优先于“先询问”。",
+      "description": "按名称禁止某个工具、在其运行前询问用户或允许它。规则适用于每个智能体和聊天，或只适用于一个智能体。多条规则匹配时，不论优先级，“禁止”优先，其次是“先询问”。",
       "priority_help": "为操作相同的规则排序：第一条提供显示的消息。“禁止”始终优先于“先询问”。",
       "add": "添加规则",
       "create_title": "新建工具规则",
@@ -5029,8 +5029,16 @@
       "category": "类别",
       "enabled": "启用",
       "off": "关闭",
-      "no_effect": "无效果",
-      "allow_gone": "“允许”已取消：它不会改变任何结果，因为匹配的“禁止”或“先询问”总是优先。请将此规则改为“禁止”或“先询问”，或将其删除。若要让工具无需询问即可运行，请为它设置工具类别。"
+      "allow_help": "让读取或写入类工具无需工具模式的询问即可运行。破坏性或未分类的工具仍会询问。",
+      "allow_open_world_note": "对于会访问组织外部的工具（例如网页搜索），“允许”意味着它无需询问即可运行，在“询问”模式下也是如此。它发送的内容随后会不经询问离开您的组织。",
+      "allow_every_tool": "允许规则须写明适用的工具：模式在任何 * 之前至少要有 3 个字符（web_search、mcp.github.*）。",
+      "allow_every_server": "MCP 工具的允许规则须在任何 * 之前写明服务器名（mcp.github.*，而非 mcp.*）。",
+      "agent": "智能体",
+      "agent_help": "留空表示适用于每个智能体和聊天，或输入某个智能体的地址或 ID。",
+      "every_agent": "每个智能体",
+      "legacy_allow": "升级时已关闭",
+      "legacy_allow_help": "0.7.5 版本之前的允许规则。它当时不起作用，因此升级时被关闭。请检查后开启或删除。",
+      "reenable_help": "仅当这些工具应无需询问即可运行时才开启。"
     },
     "classes": {
       "title": "工具类别",
@@ -5049,7 +5057,31 @@
       "open_world": "对外部生效",
       "open_world_help": "工具是否作用于组织之外。会被记录并显示。",
       "open_world_unset": "未说明",
-      "note": "备注"
+      "note": "备注",
+      "origin": "来源",
+      "origin_admin": "您的规则",
+      "origin_default": "默认",
+      "origin_sdk": "已从 SDK 接受",
+      "edit_default_note": "保存后，这将成为您的规则，并优先于代理的约定。",
+      "agent": "代理",
+      "sdk_title": "SDK 提议的工具",
+      "sdk_description": "SDK 为其自身工具提出的建议。此版本中无法接受任何建议，因为应用的工具或本地 MCP 服务器的工具可能使用相同的名称。被提议的工具仍未分类，运行前会先询问。",
+      "sdk_empty": "没有应用提议 SDK 工具。",
+      "sdk_tool": "工具",
+      "sdk_declared_class": "提议的类别",
+      "sdk_declared_by": "SDK",
+      "sdk_status": "状态",
+      "sdk_status_proposed": "已提议",
+      "sdk_status_accepted": "已接受",
+      "sdk_status_changed": "已更改",
+      "sdk_accept": "接受",
+      "sdk_accept_title": "接受 SDK 工具",
+      "sdk_accept_help": "您选择的类别仅适用于此代理和这个确切名称。重命名后的工具将再次变为未分类。",
+      "sdk_lower_warning": "此类别低于 SDK 提议的类别。",
+      "sdk_variants_disagree": "应用意见不一",
+      "sdk_variants_disagree_help": "此应用版本的清单为该工具提出了不同的类别或范围。显示的是更严格的一个。",
+      "sdk_not_acceptable": "仍未分类",
+      "sdk_not_acceptable_help": "此版本中无法接受任何 SDK 工具。应用的工具或本地 MCP 服务器的工具可能使用相同的名称，该类别也会作用于它。该工具运行前会先询问。"
     },
     "decisions": {
       "title": "决定",
@@ -5077,7 +5109,8 @@
         "approval_required": "需要审批",
         "approved": "已批准",
         "rejected": "已拒绝",
-        "expired": "已过期"
+        "expired": "已过期",
+        "allowed": "按规则允许"
       }
     },
     "grants": {
@@ -6208,6 +6241,30 @@
     "models_copying": "正在复制…",
     "models_delete_failed": "无法删除模型：{{error}}",
     "models_load_failed": "无法加载此 Mac 上的模型：{{error}}"
+  },
+  "account": {
+    "tool_rules": {
+      "menu": "我的工具规则",
+      "title": "我的工具规则",
+      "subtitle": "在您自己的聊天和智能体中，让工具运行前先询问，或将其关闭。",
+      "back": "返回",
+      "description": "您的规则只能让限制更严格。管理员的规则仍然适用，您不能在这里允许工具。更改从您的下一次工具调用起生效。",
+      "empty": "没有您自己的规则：工具按管理员的设置运行。",
+      "add": "添加规则",
+      "create_title": "新规则",
+      "remove_title": "删除此规则？",
+      "pattern": "工具",
+      "pattern_help": "工具名称，或带 * 的模式：web_search、own-planner__*。",
+      "action_label": "操作",
+      "action": {
+        "approval_required": "先询问",
+        "deny": "关闭"
+      },
+      "action_help": "先询问：您确认每次调用。关闭：该工具不会运行。",
+      "agent": "智能体",
+      "agent_help": "留空表示适用于您所有的智能体和聊天，或输入某个智能体的地址或 ID。",
+      "every_agent": "所有智能体"
+    }
   },
   "server_certificate": {
     "intro": "通过 HTTPS 打开此服务器的设备必须信任其证书。如果服务器使用自己的证书颁发机构，请在每台设备上安装一次该机构的证书。之后浏览器和应用连接时不会再出现警告。",

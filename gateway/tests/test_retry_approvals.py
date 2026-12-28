@@ -134,7 +134,10 @@ async def test_a_rule_added_while_the_person_is_asked_holds(
     r = await _try_again(client, db_session, chat, closed_first, **EVENTS)
 
     assert knowledge.searches == []
-    told = "The tool policy changed before this call ran: Searching is closed."
+    told = (
+        "The tool policy changed before this call ran: Searching is closed. "
+        '(rule "knowledge_*", set by your administrator)'
+    )
     assert told in model.sent[1]["messages"][-1]["content"]
     assert any(e.get("name") == "faden.tool_denied" and e["value"]["message"] == told for e in _faden(r.text))
 

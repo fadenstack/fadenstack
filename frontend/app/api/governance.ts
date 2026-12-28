@@ -1,6 +1,6 @@
 /**
- * Governance for administrators (`/api/admin/governance`): tool rules (deny
- * or ask, by tool name), tool classes (what a tool does, which the tool
+ * Governance for administrators (`/api/admin/governance`): tool rules (deny,
+ * ask or allow, by tool name), tool classes (what a tool does, which the tool
  * modes act on), and the decisions the checks made. The gateway reads rules
  * at most 30 s old. See docs/help/pages/administer/policies.md.
  */
@@ -8,7 +8,12 @@ import { json, query, requester, segment } from "./http";
 
 const request = requester("/api/admin/governance");
 
-/** `allow` is only on older rules: it changes nothing, and the server takes no new one. */
+/**
+ * `allow` lets a read or write tool run without the tool mode's question (the
+ * open-world question below Auto included). It never lifts the question for a
+ * destructive or unclassified tool, nor an agent author's, and never shows a
+ * tool the mode hides. One for every tool (`*`) is refused.
+ */
 export type ToolRuleAction = "deny" | "approval_required" | "allow";
 /** `annotations`: trust what these tools' MCP server says about them. */
 export type ToolClassValue = "read" | "write" | "destructive" | "annotations";
@@ -33,24 +38,70 @@ export interface ToolRuleFields {
   /** Orders rules of the same action; a deny wins over ask whatever the priority. */
   priority: number;
   enabled: boolean;
+  /** The rule holds for this agent only; null: for every agent and plain chats. */
+  agent_id: string | null;
 }
 
 export type ToolRule = ToolRuleFields &
   Stored & {
-    /** An older `allow` rule: it changes nothing. */
-    no_effect: boolean;
+    /** Why the system switched it off: `legacy_allow`, an allow from before 0.7.5. Switching it on clears it. */
+    disabled_reason: string | null;
+    created_by: string | null;
+    updated_by: string | null;
   };
 
 export interface ToolClassFields {
   tool_pattern: string;
   tool_class: ToolClassValue;
-  /** Reaches outside the organisation: recorded and shown; no mode acts on it yet. */
+  /** Reaches outside the organisation: below Auto, such a tool asks where the mode would run it. */
   open_world: boolean | null;
   note: string | null;
   priority: number;
 }
 
-export type ToolClassRule = ToolClassFields & Stored;
+/** `admin`: an admin's rule; `default`: core's default for an SDK tool; `sdk`: an SDK tool accepted for one agent. */
+export type ToolClassOrigin = "admin" | "default" | "sdk";
+
+export type ToolClassRule = ToolClassFields &
+  Stored & {
+    origin: ToolClassOrigin;
+    /** For `sdk` rows: the agent the tool was accepted for. */
+    agent_id: string | null;
+    /** For `sdk` rows: the SDK that declared it. */
+    declared_by: string | null;
+    created_by: string | null;
+    updated_by: string | null;
+  };
+
+/** An SDK's own tool, as the tenant's current apps declare it, against what an admin accepted. */
+export interface SdkTool {
+  agent_id: string;
+  name: string;
+  status: "proposed" | "accepted" | "changed";
+  declared_class: "read" | "write" | "destructive" | "unknown";
+  declared_open_world: boolean;
+  /** The app version's manifests disagree on its class or open-world mark: the stricter one is shown. */
+  variants_disagree: boolean;
+  /** Whether a current app declares it (an accepted tool no app declares any more is listed too). */
+  declared: boolean;
+  /** Whether an admin can accept it. Never in 0.7.5: another tool may carry the same name. */
+  acceptable: boolean;
+  declared_by: string[];
+  apps: string[];
+  description: string | null;
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+  accepted_id: string | null;
+  accepted_class: string | null;
+  accepted_open_world: boolean | null;
+}
+
+export interface SdkToolAccept {
+  agent_id: string;
+  name: string;
+  tool_class: "read" | "write" | "destructive";
+  open_world: boolean | null;
+}
 
 export interface PolicyDecision {
   id: string;
@@ -165,22 +216,60 @@ export interface RuleApi<Fields, Rule extends Fields & Stored> {
   remove: (id: string) => Promise<void>;
 }
 
-function ruleApi<Fields, Rule extends Fields & Stored>(path: string): RuleApi<Fields, Rule> {
+function ruleApi<Fields, Rule extends Fields & Stored>(
+  path: string,
+): RuleApi<Fields, Rule> {
   return {
     list: async () => (await request<{ data: Rule[] }>(path)).data,
     create: (fields) => request<Rule>(path, json("POST", fields)),
-    update: (id, fields) => request<Rule>(`${path}/${segment(id)}`, json("PUT", fields)),
+    update: (id, fields) =>
+      request<Rule>(`${path}/${segment(id)}`, json("PUT", fields)),
     remove: (id) => request<void>(`${path}/${segment(id)}`, json("DELETE")),
   };
 }
 
+const toolClassRules = ruleApi<ToolClassFields, ToolClassRule>("/tool-classes");
+
+/**
+ * Gives the tenant core's defaults it was not given yet, as rows to change or delete (a POST: reading the list
+ * writes nothing). Someone who may only read the classes is refused; the list then shows what is stored.
+ */
+async function seedToolDefaults(): Promise<void> {
+  try {
+    await request<{ seeded: boolean }>("/tool-classes/defaults", json("POST"));
+  } catch {
+    // Reading on: the list below says what there is.
+  }
+}
+
 export const governanceApi = {
   toolRules: ruleApi<ToolRuleFields, ToolRule>("/tool-rules"),
-  toolClasses: ruleApi<ToolClassFields, ToolClassRule>("/tool-classes"),
+  toolClasses: {
+    ...toolClassRules,
+    list: async () => {
+      await seedToolDefaults();
+      return toolClassRules.list();
+    },
+  } satisfies RuleApi<ToolClassFields, ToolClassRule>,
+  /** The SDKs' own tools the apps propose; a proposal changes nothing until accepted. */
+  sdkTools: async () => (await request<{ data: SdkTool[] }>("/sdk-tools")).data,
+  acceptSdkTool: (fields: SdkToolAccept) =>
+    request<ToolClassRule>("/sdk-tools/accept", json("POST", fields)),
   decisions: async (filter: DecisionFilter = {}) =>
-    (await request<{ data: PolicyDecision[] }>(`/decisions${query({ limit: 200, ...filter })}`)).data,
-  grants: async () => (await request<{ data: Grant[] }>(`/grants${query({ tenant_id: "default" })}`)).data,
-  revokeGrant: (id: string) => request<void>(`/grants/${segment(id)}`, json("DELETE")),
+    (
+      await request<{ data: PolicyDecision[] }>(
+        `/decisions${query({ limit: 200, ...filter })}`,
+      )
+    ).data,
+  grants: async () =>
+    (
+      await request<{ data: Grant[] }>(
+        `/grants${query({ tenant_id: "default" })}`,
+      )
+    ).data,
+  revokeGrant: (id: string) =>
+    request<void>(`/grants/${segment(id)}`, json("DELETE")),
   /** Needs the role approvals_auditor; every read is audited. */
-  grantCalls: (id: string) => request<GrantCalls>(`/grants/${segment(id)}/calls`),
+  grantCalls: (id: string) =>
+    request<GrantCalls>(`/grants/${segment(id)}/calls`),
 };

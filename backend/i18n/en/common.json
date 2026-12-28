@@ -5008,7 +5008,7 @@
     "priority_help": "Lower is tried first; the first rule that matches decides.",
     "rules": {
       "title": "Tool rules",
-      "description": "Deny a tool or ask the user before it runs, by name. They apply to every chat and every agent. When several rules match, Deny wins over Ask first, whatever the priority.",
+      "description": "Deny a tool, ask the user before it runs, or allow it, by name. A rule holds for every agent and chat, or for one agent. When several rules match, Deny wins, then Ask first, whatever the priority.",
       "priority_help": "Orders rules with the same action: the first gives the message. Deny always wins over Ask first.",
       "add": "Add rule",
       "create_title": "New tool rule",
@@ -5027,8 +5027,16 @@
       "category": "Category",
       "enabled": "Enabled",
       "off": "Off",
-      "no_effect": "No effect",
-      "allow_gone": "Allow is gone: it changed nothing, because a Deny or Ask first that matches wins. Change this rule to Deny or Ask first, or delete it. To let a tool run without asking, give it a tool class."
+      "allow_help": "Lets a read or write tool run without the tool mode's question. A destructive or unclassified tool still asks.",
+      "allow_open_world_note": "For a tool that reaches outside your organisation, such as web search, Allow means it runs without asking, also in the Ask mode. What it sends then leaves your organisation without a question.",
+      "allow_every_tool": "An allow names the tools it is for: the pattern starts with at least 3 characters before any * (web_search, mcp.github.*).",
+      "allow_every_server": "An allow for MCP tools names the server before any * (mcp.github.*, not mcp.*).",
+      "agent": "Agent",
+      "agent_help": "Leave empty for every agent and chat, or enter one agent's address or ID.",
+      "every_agent": "Every agent",
+      "legacy_allow": "Switched off on upgrade",
+      "legacy_allow_help": "An allow rule from before version 0.7.5. It had no effect then, so the upgrade switched it off. Check it, then switch it on or delete it.",
+      "reenable_help": "Switch it on only if these tools should run without asking."
     },
     "classes": {
       "title": "Tool classes",
@@ -5047,7 +5055,31 @@
       "open_world": "Reaches outside",
       "open_world_help": "Whether the tool reaches outside the organisation. Recorded and shown.",
       "open_world_unset": "Not said",
-      "note": "Note"
+      "note": "Note",
+      "origin": "Origin",
+      "origin_admin": "Your rule",
+      "origin_default": "Default",
+      "origin_sdk": "Accepted from the SDK",
+      "edit_default_note": "Saving makes this your rule. It then comes before the agent's contract.",
+      "agent": "Agent",
+      "sdk_title": "Tools the SDKs propose",
+      "sdk_description": "What the SDKs propose for their own tools. In this version none can be accepted, because an app's tool or a local MCP server's tool may carry the same name. A proposed tool stays unclassified and asks before it runs.",
+      "sdk_empty": "No app has proposed SDK tools.",
+      "sdk_tool": "Tool",
+      "sdk_declared_class": "Proposed class",
+      "sdk_declared_by": "SDK",
+      "sdk_status": "Status",
+      "sdk_status_proposed": "Proposed",
+      "sdk_status_accepted": "Accepted",
+      "sdk_status_changed": "Changed",
+      "sdk_accept": "Accept",
+      "sdk_accept_title": "Accept SDK tool",
+      "sdk_accept_help": "The class you pick counts for this agent and this exact name. A renamed tool is unclassified again.",
+      "sdk_lower_warning": "This class is lower than the SDK proposes.",
+      "sdk_variants_disagree": "Apps disagree",
+      "sdk_variants_disagree_help": "This app version's manifests propose different classes or reach for this tool. The stricter one is shown.",
+      "sdk_not_acceptable": "Stays unclassified",
+      "sdk_not_acceptable_help": "No SDK tool can be accepted in this version. An app's tool or a local MCP server's tool may carry the same name, and the class would reach it too. The tool asks before it runs."
     },
     "decisions": {
       "title": "Decisions",
@@ -5075,7 +5107,8 @@
         "approval_required": "Approval required",
         "approved": "Approved",
         "rejected": "Rejected",
-        "expired": "Expired"
+        "expired": "Expired",
+        "allowed": "Allowed by rule"
       }
     },
     "grants": {
@@ -6206,6 +6239,30 @@
     "models_copying": "Copying…",
     "models_delete_failed": "Could not delete the model: {{error}}",
     "models_load_failed": "Could not load this Mac's models: {{error}}"
+  },
+  "account": {
+    "tool_rules": {
+      "menu": "My tool rules",
+      "title": "My tool rules",
+      "subtitle": "Ask before a tool runs, or switch it off, in your own chats and agents.",
+      "back": "Back",
+      "description": "Your rules can only make things stricter. Your administrator's rules still apply, and you cannot allow a tool here. A change holds from your next tool call.",
+      "empty": "No rules of your own: tools run as your administrator set them.",
+      "add": "Add rule",
+      "create_title": "New rule",
+      "remove_title": "Remove this rule?",
+      "pattern": "Tool",
+      "pattern_help": "A tool name, or a pattern with *: web_search, own-planner__*.",
+      "action_label": "Action",
+      "action": {
+        "approval_required": "Ask first",
+        "deny": "Switch off"
+      },
+      "action_help": "Ask first: you confirm each call. Switch off: the tool does not run.",
+      "agent": "Agent",
+      "agent_help": "Leave empty for all your agents and chats, or enter one agent's address or ID.",
+      "every_agent": "All agents"
+    }
   },
   "server_certificate": {
     "intro": "Devices that open this server over HTTPS must trust its certificate. When the server uses a certificate authority of its own, install that authority's certificate on each device once. Browsers and apps then connect without a warning.",
