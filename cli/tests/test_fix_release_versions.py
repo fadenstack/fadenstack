@@ -6,6 +6,7 @@ knows three parts only turns a fix release into a pre-release, leaves `latest` b
 
 from __future__ import annotations
 
+import fnmatch
 import re
 from pathlib import Path
 
@@ -39,10 +40,34 @@ def test_the_cli_release_takes_a_fix_release_as_final() -> None:
         assert not re.fullmatch(pattern, _as(var, "0.7.5rc1")), (var, pattern)
 
 
+def _sbom_version_checks() -> tuple[str, str]:
+    """The SBOM job's two version checks: a runtime image built by hand, then every other release."""
+    by_hand, released = [pattern for var, pattern in _checks("sbom-release.yml") if var == "VERSION"]
+    return by_hand, released
+
+
 def test_the_sbom_job_takes_a_fix_release() -> None:
-    (pattern,) = [pattern for var, pattern in _checks("sbom-release.yml") if var == "VERSION"]
+    _, pattern = _sbom_version_checks()
     for version in ("0.7.4", "0.7.4.1", "0.7.5rc1", "2.58.0-vllm0.29.0"):
         assert re.fullmatch(pattern, version), version
+
+
+def test_the_sbom_job_takes_a_runtime_image_built_by_hand() -> None:
+    by_hand, released = _sbom_version_checks()
+    for version in ("ray2.58-vllm0.31.0", "ray2.58-vllm0.31.0-2"):
+        assert re.fullmatch(by_hand, version), version
+        assert not re.fullmatch(released, version), version
+    for version in ("2.58.0-1", "ray2.58-vllm0.31.0-2;x", "vray2.58-vllm0.31.0", "ray2.58-vllm0.31.0-rc1"):
+        assert not re.fullmatch(by_hand, version), version
+
+
+def test_the_release_tag_of_a_runtime_built_by_hand_starts_no_image_build() -> None:
+    text = (WORKFLOWS / "sbom-release.yml").read_text(encoding="utf-8")
+    assert '[[ "$TAG" = "runtime-$VERSION" ]]' in text
+    images = (WORKFLOWS / "runtime-image-release.yml").read_text(encoding="utf-8")
+    trigger = re.search(r'tags:\s*\n\s*- "(?P<glob>[^"]+)"', images)
+    assert trigger and trigger["glob"] == "runtime-v*"
+    assert not fnmatch.fnmatchcase("runtime-ray2.58-vllm0.31.0-2", trigger["glob"])
 
 
 @pytest.mark.parametrize("tag", ["v0.7.4.1", "core-v0.7.4.1"])
