@@ -43,6 +43,7 @@ from faden_backend.services.nodes.wakeup import get_command_notifier
 from faden_backend.services.nodes.auth import constant_time_equal, hash_with_pepper, random_secret
 from faden_backend.services.nodes.this_host import (
     LOOPBACK_REFUSED,
+    MARK,
     TOKEN_PREFIX,
     HostRefusedError,
     is_loopback,
@@ -835,6 +836,13 @@ class NodeControlService:
                                 "A heartbeat does not change whether the server reaches it at loopback; "
                                 "join it again with `faden deploy --local-node`.",
                                 node.agent_id, node.host, host)
+            elif loopback_refused(host, this_host=(node.labels_json or {}).get(MARK) is True):
+                # As at the join: the containers would dial themselves there.
+                if _first_in_a_while(str(node.agent_id), host):
+                    log.warning("%s reports %r, a loopback address this server's containers cannot reach it at: "
+                                "ignored. If this server runs on that machine, join it with `faden deploy "
+                                "--local-node`; else set this machine's own address (FADEN_NODE_AGENT_ADVERTISE_HOST).",
+                                node.agent_id, host)
             else:
                 node.host = host
                 self._warn_of_loopback(node)

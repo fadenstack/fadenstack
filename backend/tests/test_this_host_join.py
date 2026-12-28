@@ -289,7 +289,7 @@ async def test_a_refused_host_says_what_to_do(path: str, claimed: str, hint: str
 # ── At loopback without a token made for this host: refused where the containers have an address for it ──
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "0.0.0.0", "localhost"])
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "0.0.0.0", "localhost", "::ffff:127.0.0.1"])
 async def test_a_machine_at_loopback_without_a_token_for_this_host_is_refused_both_ways_in(
     service: NodeControlService, monkeypatch: pytest.MonkeyPatch, host: str,
 ) -> None:
@@ -311,6 +311,21 @@ async def test_a_token_made_for_this_host_still_joins_at_loopback(
     node = await _enroll(service, await _token(service, this_host=True), _name(), "127.0.0.1")
     assert is_this_host(node)
     assert this_host_mod.dial_host(node) == "10.9.8.7"
+    await service.heartbeat_node(node=node, status="healthy", capabilities={}, host="::1")
+    assert ((await _stored(service, str(node.id))).host, is_this_host(node)) == ("::1", True)
+
+
+async def test_a_heartbeat_does_not_move_an_unmarked_machine_to_loopback(
+    service: NodeControlService, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """As at the join: a machine that lost its own address keeps the last one the containers can reach."""
+    monkeypatch.setattr(settings, "this_host_address", "10.9.8.7")
+    node = await _enroll(service, await _token(service), _name(), "192.0.2.10")
+    with caplog.at_level(logging.WARNING):
+        for _ in range(2):
+            await service.heartbeat_node(node=node, status="healthy", capabilities={}, host="127.0.0.1")
+    assert (await _stored(service, str(node.id))).host == "192.0.2.10"
+    assert sum("faden deploy --local-node" in r.getMessage() for r in caplog.records) == 1, "said once"
 
 
 async def test_without_an_address_for_its_host_the_server_takes_loopback_as_it_is(
