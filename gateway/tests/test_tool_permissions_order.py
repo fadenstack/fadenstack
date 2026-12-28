@@ -308,3 +308,14 @@ async def test_the_upgrade_switches_off_every_old_allow(db_session: AsyncSession
     rows = (await db_session.execute(select(ToolRule.action, ToolRule.enabled, ToolRule.disabled_reason))).all()
     assert sorted(rows) == [("allow", False, "legacy_allow"), ("deny", True, None)]
     assert [r.action for r in await gov.tool_rules.for_tenant(db_session, "tenant-a")] == ["deny"]
+
+
+@pytest.mark.anyio
+async def test_one_tenants_allow_lifts_nothing_in_another(db_session: AsyncSession) -> None:
+    """F2: rules are read by the request's tenant; another tenant's allow or deny decides nothing here."""
+    await _rule(db_session, "web_search", "allow", "Web search may run.", tenant="tenant-b")
+    await _rule(db_session, "send_mail", "deny", "No mail.", tenant="tenant-b")
+    assert list(await gov.tool_rules.for_tenant(db_session, "tenant-a")) == []
+    theirs = gov.ToolRuleCheck(await gov.tool_rules.for_tenant(db_session, "tenant-b"))
+    assert [a.pattern for a in theirs.allows()] == ["web_search"]
+
