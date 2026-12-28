@@ -10,9 +10,9 @@ NOTES = ROOT / "release" / "node-agent-notes"
 WORKFLOW = ROOT / ".github" / "workflows" / "node-agent-release.yml"
 PACKAGE = ROOT / "agent" / "macos-package.sh"
 SHA256 = {
-    "adhoc.md": "372f4c9eec41c3224493a79ad395bc24892444337e71cc333949d613819f7772",
-    "developer-id.md": "7ddc5b9212d3f1808768e4f2d277071391cd7ac9e7b8b10a9a2a91080cc39bba",
-    "linux-only.md": "bb79248ba4ee1065f4f58ef5a802a67bb2dd1b73a3dd8af74fc6e4d9e3a83b9f",
+    "adhoc.md": "65d4cab2e992891d71d0da91cc029afc96741411e5180259ecca307c0247e9db",
+    "developer-id.md": "6a68890301bbee8f0f814e8e98bd4422d5300edeab793344970ebaa68d7a465e",
+    "linux-only.md": "265653b0360edf80f1965ff5ccdebf1691d520c61cd9e97b629738c366c4058d",
 }
 DEVELOPER_ID_LINE = (
     'Mac build: signed with the Developer ID of Emagin8 UG (haftungsbeschr\u00e4nkt), which codesign shows as '
