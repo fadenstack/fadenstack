@@ -2947,14 +2947,18 @@ class GatewayService:
         network error counts as unreadable (``gov.UNREADABLE_ERRORS``); any other error is a fault in the code
         and ends the request refused. ASVS 5.0 V16.5.3: fail closed, never open.
 
-        The read runs in a savepoint of the request's session. A statement that fails aborts a Postgres
-        transaction; rolled back to the savepoint, the request's session reads and writes on, so the call
-        asks and its record says the rules were unreadable, on a tool round and in the host-command check as
-        at the start (ASVS 5.0 V16.5.2). Only a database that is gone ends the request refused: the rollback
-        fails too, and so does the next statement.
+        On Postgres the read runs in a savepoint of the request's session. A statement that fails aborts a
+        Postgres transaction; rolled back to the savepoint, the request's session reads and writes on, so the
+        call asks and its record says the rules were unreadable, on a tool round and in the host-command check
+        as at the start (ASVS 5.0 V16.5.2). Only a database that is gone ends the request refused: the
+        rollback fails too, and so does the next statement. Elsewhere (SQLite, in tests) a failed read leaves
+        the transaction open, and a savepoint cannot open while another statement is still being read.
         """
+        session = self.dao.session
         try:
-            async with self.dao.session.begin_nested():
+            if session.bind.dialect.name != "postgresql":
+                return await read()
+            async with session.begin_nested():
                 return await read()
         except gov.UNREADABLE_ERRORS:
             logger.exception("Tool rules unreadable; every tool call that would run asks")

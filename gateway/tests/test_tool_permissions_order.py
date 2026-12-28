@@ -446,7 +446,7 @@ async def test_unreadable_rules_ask_and_say_so_in_reason_and_record() -> None:
 async def test_only_a_database_or_network_error_counts_as_unreadable(db_session: AsyncSession) -> None:
     """A fault in the code is not taken for unreadable rules: it ends the request refused, not asking.
 
-    Each read runs in a savepoint of the request's session (on Postgres: ``test_unreadable_rules_postgres.py``).
+    On Postgres each read runs in a savepoint of the request's session: ``test_unreadable_rules_postgres.py``.
     """
 
     async def database() -> None:
@@ -463,7 +463,6 @@ async def test_only_a_database_or_network_error_counts_as_unreadable(db_session:
     assert await GatewayService._read_rules(service, network) is None  # noqa: SLF001
     with pytest.raises(RuntimeError):
         await GatewayService._read_rules(service, fault)  # noqa: SLF001
-    assert db_session.in_transaction(), "the request's own transaction goes on"
 
 
 @pytest.mark.anyio
