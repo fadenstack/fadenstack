@@ -4774,7 +4774,7 @@
       "local_mcp_disable": "Nicht erlaubt",
       "local_mcp_allow": "Erlaubt",
       "local_mcp_disable_help": "Das SDK bindet keine lokalen MCP-Server ein, außer für Nutzer im Entwicklermodus.",
-      "local_mcp_allow_help": "Das SDK darf MCP-Server auf dem Rechner des Nutzers einbinden. Ihre Tools sind nicht klassifiziert und fragen deshalb immer nach.",
+      "local_mcp_allow_help": "Das SDK darf MCP-Server auf dem Rechner des Nutzers einbinden. Ihre Tools sind nicht eingestuft: Außerhalb von Bypass fragen sie, bevor sie laufen, und „Nur lesen“ bietet sie nicht an.",
       "local_mcp_advanced": "Erweitert",
       "local_mcp_plain_http": "Unverschlüsseltes HTTP im lokalen Netz erlauben",
       "local_mcp_plain_http_help": "Aus: Die Anwendung erreicht die MCP-Server einer Person über https oder auf ihrem eigenen Computer. An: auch über unverschlüsseltes HTTP, zu Adressen im lokalen Netz. Jeder im Netz kann lesen und ändern, was zu einem solchen Server geht und von ihm kommt; nutzen Sie es nie mit Geheimnissen. Der Entwicklermodus ändert daran nichts.",
