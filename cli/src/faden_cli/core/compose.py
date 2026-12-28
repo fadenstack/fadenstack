@@ -294,6 +294,7 @@ def up(
     timeout: int = 0,
     force_recreate: bool = False,
     no_deps: bool = False,
+    reads_keys: bool = True,
 ) -> int:
     """Run ``docker compose up``.
 
@@ -305,9 +306,11 @@ def up(
     *no_deps* starts only *services*, not what they depend on.
 
     A key the services cannot start without, missing from .env, stops it before compose runs, as compose
-    itself did while the keys were environment (``${NAME:?...}``).
+    itself did while the keys were environment (``${NAME:?...}``). *reads_keys*: False for *services* that
+    read none of the keys' files (PostgreSQL, for the key check of ``faden upgrade``): a missing key does not
+    stop them, and the upgrade writes it after that check.
     """
-    if missing := ctx.write_secret_files():
+    if (missing := ctx.write_secret_files()) and reads_keys:
         error(
             f"Not set in .env: {', '.join(missing)}. The services cannot start without them; "
             f"{_missing_hint(ctx, missing)}"

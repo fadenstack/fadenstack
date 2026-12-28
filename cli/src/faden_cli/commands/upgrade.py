@@ -576,7 +576,11 @@ def key_precheck(ctx: ComposeContext, release: str | None, *, start_postgres: bo
     version, pull = (__version__, True) if release is not None else (None, False)
     what = f"release {__version__}'s images (pulled when not on this server)" if pull else "the images built last"
     console.print(f"  [dim]Opening the stored data with the keys in .env, in {what}; read only…[/dim]")
-    if start_postgres and compose_up(ctx, services=["postgres"], detach=True, wait=True, timeout=60) != 0:
+    # PostgreSQL reads none of the keys' files. An older .env lacks the tokens this release added, and the
+    # upgrade writes them only after this check (fill_required_env).
+    if start_postgres and compose_up(
+        ctx, services=["postgres"], detach=True, wait=True, timeout=60, reads_keys=False,
+    ) != 0:
         error(f"PostgreSQL did not start, so the keys could not be checked. Nothing was changed.\n  {_CHECK_AGAIN}")
         return Precheck(ok=False, checked=False)
     try:
