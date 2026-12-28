@@ -882,6 +882,8 @@ async def advance(session: AsyncSession, gateway: Any, environment: InferenceEnv
                 await _restore_counts(session, environment.id, node_id, entry)
                 entry = None
         except RayCommandError as exc:
+            if not entry.get("ray_drained"):
+                await _give_back(session, environment.id, node_id, entry)  # Ray refused: its copies serve on
             entry.update(state="failed" if state == "starting" else state, message=exc.detail)
         except Exception as exc:  # noqa: BLE001 - one drain must not stop the others or the health check
             log.warning("Drain of %s on %s: %s", node_key, environment.id, exc, exc_info=True)
@@ -905,14 +907,11 @@ async def _drain_in_ray(
     Serve starts a replacement for every copy on a draining machine. A model
     lowered before Ray drains the machine asks for none; one where Serve
     could then stop a copy elsewhere is lowered right after, without waiting
-    for a placement read (:func:`lower_first`). The counts come back when
-    Ray refuses the drain (then :class:`RayCommandError` is raised), and
-    when the drain was stopped while they went down: then nothing is
-    drained and ``None`` is returned. Otherwise the models done with for
-    this pass (:func:`_lower_counts`).
+    for a placement read (:func:`lower_first`). When the drain was stopped
+    while they went down, they come back, nothing is drained and ``None``
+    is returned; when Ray refuses the drain, :func:`advance` gives them
+    back. Otherwise the models done with for this pass (:func:`_lower_counts`).
     """
-    from faden_backend.services.inference.drivers.ray.client import RayCommandError  # noqa: PLC0415
-
     node_id = member.node_id
     stuck = _stuck_in_plan(entry)
     settled: set[str] = set()
@@ -930,11 +929,7 @@ async def _drain_in_ray(
                 return None
     # Never ENABLE_SERVE_DRAIN here: it restarts Serve's controller when it
     # runs without the patch (see drain_plan).
-    try:
-        await client.drain_node(node_id=node_id, key=f"{key}:drain")
-    except RayCommandError:
-        await _give_back(session, environment.id, node_id, entry)  # its copies serve on
-        raise
+    await client.drain_node(node_id=node_id, key=f"{key}:drain")
     # From here Ray has drained it: only leaving and joining again undoes that.
     entry.update(state="moving", ray_drained=True, moving_since=_now().isoformat(),
                  message="Moving the copies to the other machines.")
