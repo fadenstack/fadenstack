@@ -628,6 +628,8 @@ async def system_node_join_collect(
         )
     except LookupError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except this_host.HostRefusedError as exc:  # approved, but the host it asked with is refused now
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
     return NodeJoinCollectResponse(**payload)

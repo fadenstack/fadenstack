@@ -42,11 +42,14 @@ from faden_backend.services.nodes import payload_secrets
 from faden_backend.services.nodes.wakeup import get_command_notifier
 from faden_backend.services.nodes.auth import constant_time_equal, hash_with_pepper, random_secret
 from faden_backend.services.nodes.this_host import (
+    LOOPBACK_REFUSED,
+    MARK,
     TOKEN_PREFIX,
     HostRefusedError,
     is_loopback,
     is_reserved,
     is_this_host,
+    loopback_refused,
     marked,
     moves_across_loopback,
 )
@@ -223,9 +226,11 @@ class NodeControlService:
         without it takes the mark away: an agent id is no proof of a machine.
 
         Raises:
-            PermissionError: the machine reports a name of this server's own host.
+            PermissionError: the machine reports a name of this server's own host, or loopback without a token
+                made for this host.
         """
         await self._refuse_reserved(host)
+        self._refuse_loopback(host, this_host=this_host)
         node = await self._dao.get_node_by_agent_id(agent_id)
         if node is None:
             node = await self._dao.create_node(
@@ -313,6 +318,12 @@ class NodeControlService:
         raise RuntimeError("Could not allocate a join code; too many are live.")
 
     @staticmethod
+    def _refuse_loopback(host: str, *, this_host: bool) -> None:
+        """Raise ``HostRefusedError`` for a machine at loopback this server could not reach (``loopback_refused``)."""
+        if loopback_refused(host, this_host=this_host):
+            raise HostRefusedError(LOOPBACK_REFUSED)
+
+    @staticmethod
     async def _refuse_reserved(host: str) -> None:
         """Raise ``PermissionError`` for a host no machine may report (ASVS 5.0 V2.2.1, V8.3.1)."""
         if await asyncio.to_thread(is_reserved, host):
@@ -339,11 +350,13 @@ class NodeControlService:
 
         Raises:
             PermissionError: the machine reports a name of this server's own
-                host or no address, the queue is full, or this source already
-                has more live requests than it should.
+                host, no address or loopback, the queue is full, or this source
+                already has more live requests than it should.
         """
-        # Refused here, not only at collect after an administrator approved it (ASVS 5.0 V8.3.1).
+        # Refused here, not only at collect after an administrator approved it (ASVS 5.0 V8.3.1). A join
+        # code never marks a machine as this host: only a token made for it does.
         await self._refuse_reserved(host)
+        self._refuse_loopback(host, this_host=False)
         existing = await self._dao.find_pending_join_request_by_agent(agent_id)
         if existing is not None:
             # The caller cannot prove it is the original requester, so it does
@@ -823,6 +836,13 @@ class NodeControlService:
                                 "A heartbeat does not change whether the server reaches it at loopback; "
                                 "join it again with `faden deploy --local-node`.",
                                 node.agent_id, node.host, host)
+            elif loopback_refused(host, this_host=(node.labels_json or {}).get(MARK) is True):
+                # As at the join: the containers would dial themselves there.
+                if _first_in_a_while(str(node.agent_id), host):
+                    log.warning("%s reports %r, a loopback address this server's containers cannot reach it at: "
+                                "ignored. If this server runs on that machine, join it with `faden deploy "
+                                "--local-node`; else set this machine's own address (FADEN_NODE_AGENT_ADVERTISE_HOST).",
+                                node.agent_id, host)
             else:
                 node.host = host
                 self._warn_of_loopback(node)
