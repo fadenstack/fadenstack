@@ -12,6 +12,7 @@ import platform
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1404,6 +1405,10 @@ def cmd_join(
     if _IS_DARWIN and os.environ.get(_DARWIN_JOIN_CHILD) == "1":
         sys.exit(_darwin_join_child())
     _banner()
+    if not _IS_DARWIN:
+        # Before anything changes here. Refused only in start, after the old
+        # agent was stopped and the join approved, the agent stayed down.
+        _service_binary_or_exit(quiet=True)
     # On a Mac: the account and its directories before anything is filed. The
     # join itself then runs as that account (_darwin_join), so the pending
     # request and the credential are the service's own files from the start.
@@ -1547,13 +1552,7 @@ def cmd_start(user: bool | None = None, ca_file: str | None = None) -> None:
         _err("BACKEND_URL is not set. Run 'faden-agent configure' first.")
         sys.exit(1)
 
-    agent_bin = _agent_binary()
-    if not agent_bin:
-        print(
-            "ERROR: cannot work out where faden-agent is installed.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+    agent_bin = _service_binary_or_exit()
 
     if _IS_WINDOWS:
         _cmd_start_windows(agent_bin, env_lines)
@@ -2039,15 +2038,39 @@ def _cmd_start_linux_user(agent_bin: str, env_lines: list[str]) -> None:
         )
 
 
-def _agent_binary() -> str | None:
-    """Where this agent is installed, for the service unit to point at.
+def _same_file(a: str, b: str) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
 
-    ``shutil.which`` alone finds it only when its directory is on PATH, which
-    a virtualenv install is not unless the venv is activated -- and a service
-    unit does not activate anything. But the process running this code *is*
-    the agent, so its own path is the answer whenever ``which`` has none.
+
+def _agent_binary(*, quiet: bool = False) -> str | None:
+    """Which file the service is to start: the agent running this code.
+
+    A built agent names the file this process runs from. An update installs
+    the new build and runs it to set up the service, so the service starts
+    that build. The PATH entry is kept only when it is this same file, so a
+    link such as /usr/local/bin/faden-agent stays the unit's path. Looked up
+    on PATH first, an older copy there won (sudo's PATH has /usr/local/bin and
+    no ~/.local/bin): the unit kept starting the old build, and the agent
+    stayed down once that copy was removed.
+
+    A source or package install still asks PATH first. ``shutil.which`` alone
+    finds it only when its directory is on PATH, which a virtualenv install is
+    not unless the venv is activated -- and a service unit does not activate
+    anything. But the process running this code *is* the agent, so its own
+    path is the answer whenever ``which`` has none.
     """
     found = shutil.which("faden-agent")
+    if getattr(sys, "frozen", False):
+        running = os.path.abspath(sys.executable)
+        if found and _same_file(found, running):
+            return os.path.abspath(found)
+        if found and not quiet:
+            print(f"  NOTE: faden-agent on PATH is another file: {found}")
+            print(f"  The service runs {running}. Remove the other copy if it is an old one.")
+        return running
     if found:
         return found
     launched = Path(sys.argv[0]).resolve()
@@ -2056,6 +2079,55 @@ def _agent_binary() -> str | None:
     # Installed as a module rather than through its console script.
     sibling = Path(sys.executable).resolve().parent / "faden-agent"
     return str(sibling) if sibling.is_file() else None
+
+
+#: What systemd reads as syntax in ExecStart: word breaks, quotes, escapes, specifiers, variables.
+_UNIT_SYNTAX = frozenset(" \t\"'\\%$;")
+
+
+def _service_binary_problem(agent_bin: str) -> str | None:
+    """Why the service must not start *agent_bin*, or None when it may.
+
+    The unit names the file, so it needs the full path, and a path systemd
+    would split or expand starts something else. A file in a folder every
+    account may write to (/tmp, /var/tmp) can be replaced by theirs once it is
+    gone, and the service would then start their program as the agent's
+    account. The real file's folders are checked first, then the given path's.
+    """
+    if _IS_WINDOWS:
+        return None
+    install_hint = "Install the agent first, for example to /usr/local/bin/faden-agent, and start it from there."
+    if not os.path.isabs(agent_bin) or any(ch in _UNIT_SYNTAX or not ch.isprintable() for ch in agent_bin):
+        return f"faden-agent runs from {agent_bin!r}. A service unit cannot name that path as it is. {install_hint}"
+    path = Path(agent_bin)
+    for chain in (path.resolve(), path):
+        for part in (chain, *chain.parents):
+            try:
+                mode = part.stat().st_mode
+            except OSError:
+                continue
+            if mode & stat.S_IWOTH:
+                return (
+                    f"faden-agent runs from {agent_bin}, and every account may write to {part}. "
+                    f"The service could start their program in its place. {install_hint}"
+                )
+    return None
+
+
+def _service_binary_or_exit(*, quiet: bool = False) -> str:
+    """The file the service is to start; exits with the reason when there is none it may start."""
+    agent_bin = _agent_binary(quiet=quiet)
+    if not agent_bin:
+        print(
+            "ERROR: cannot work out where faden-agent is installed.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    problem = _service_binary_problem(agent_bin)
+    if problem:
+        print(f"ERROR: {problem}", file=sys.stderr)
+        sys.exit(1)
+    return agent_bin
 
 
 def _cmd_start_linux(agent_bin: str, env_lines: list[str]) -> None:
