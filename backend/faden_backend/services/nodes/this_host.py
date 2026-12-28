@@ -9,7 +9,8 @@ What a machine reports does not make it this one: any machine may report
 joins with a token made for its own host (``faden deploy --local-node`` asks an
 administrator's session for one), and every later join decides anew. A machine
 without the mark, or under any other address, is left exactly as it is
-(ASVS 5.0 V8.3.1).
+(ASVS 5.0 V8.3.1). On a server whose containers have an address for its host, a
+machine at loopback without the mark is refused at the join (``loopback_refused``).
 """
 
 from __future__ import annotations
@@ -231,6 +232,24 @@ def _reserved_addresses(own: str) -> frozenset[ipaddress.IPv4Address | ipaddress
 
 class HostRefusedError(PermissionError):
     """A host no machine may report as its own: final, unlike a full queue (HTTP 403, not 429)."""
+
+
+#: What a machine refused by :func:`loopback_refused` is told.
+LOOPBACK_REFUSED = (
+    "The machine reports a loopback address, where this server's containers reach only themselves: no request "
+    "would reach its models. If this server runs on that machine, add it there with `faden deploy --local-node`; "
+    "else give its agent the machine's own address."
+)
+
+
+def loopback_refused(host: str | None, *, this_host: bool) -> bool:
+    """Whether a machine that joins at *host* is refused: at loopback, without a token made for this host.
+
+    Only on a server whose containers have an address for its host. There a container dials loopback as itself
+    (:func:`dial_host` takes the host's address for a marked machine alone), while the machine reads as healthy and
+    its models as serving. A server without that address reaches loopback as it is (ASVS 5.0 V8.3.1).
+    """
+    return not this_host and bool(settings.this_host_address) and is_loopback(host)
 
 
 def marked(labels: dict[str, Any] | None, *, this_host: bool) -> dict[str, Any]:

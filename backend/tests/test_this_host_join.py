@@ -285,3 +285,73 @@ async def test_a_refused_host_says_what_to_do(path: str, claimed: str, hint: str
     detail = answer.json()["detail"]
     assert (f"({hint})" in detail) if hint else "FADEN_NODE_AGENT" not in detail
 
+
+# ── At loopback without a token made for this host: refused where the containers have an address for it ──
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "::1", "0.0.0.0", "localhost"])
+async def test_a_machine_at_loopback_without_a_token_for_this_host_is_refused_both_ways_in(
+    service: NodeControlService, monkeypatch: pytest.MonkeyPatch, host: str,
+) -> None:
+    """Its models would read as serving, and no request would reach them: a container dials itself there."""
+    monkeypatch.setattr(settings, "this_host_address", "10.9.8.7")
+    name = _name()
+    with pytest.raises(this_host_mod.HostRefusedError, match="faden deploy --local-node"):
+        await _enroll(service, await _token(service), name, host)
+    with pytest.raises(this_host_mod.HostRefusedError, match="faden deploy --local-node"):
+        await service.request_join(agent_id=name, host=host, capabilities={}, version="0.3.1", source_ip="192.0.2.9")
+    assert await service._dao.get_node_by_agent_id(name) is None
+    assert await service._dao.find_pending_join_request_by_agent(name) is None
+
+
+async def test_a_token_made_for_this_host_still_joins_at_loopback(
+    service: NodeControlService, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "this_host_address", "10.9.8.7")
+    node = await _enroll(service, await _token(service, this_host=True), _name(), "127.0.0.1")
+    assert is_this_host(node)
+    assert this_host_mod.dial_host(node) == "10.9.8.7"
+
+
+async def test_without_an_address_for_its_host_the_server_takes_loopback_as_it_is(
+    service: NodeControlService, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its services are not in containers, so loopback reaches the machine."""
+    monkeypatch.setattr(settings, "this_host_address", "")
+    node = await _enroll(service, await _token(service), _name(), "127.0.0.1")
+    assert (node.host, is_this_host(node)) == ("127.0.0.1", False)
+
+
+@pytest.mark.parametrize("path", ["/api/admin/system/nodes/enroll", "/api/admin/system/nodes/join-requests"])
+async def test_the_api_refuses_loopback_with_403_and_says_what_to_do(
+    service: NodeControlService, monkeypatch: pytest.MonkeyPatch, path: str,
+) -> None:
+    """As the agent asks: with a token, or for a join code."""
+    monkeypatch.setattr(settings, "this_host_address", "10.9.8.7")
+    application = get_app()
+    application.dependency_overrides[get_node_control_service] = lambda: service
+    body = {"agent_id": _name(), "host": "127.0.0.1", "capabilities": {}, "version": "0.3.1",
+            "enrollment_token": await _token(service)}
+    async with AsyncClient(transport=ASGITransport(app=application), base_url="http://test") as client:
+        answer = await client.post(path, json=body)
+    assert answer.status_code == 403
+    assert "faden deploy --local-node" in answer.json()["detail"]
+    assert await service._dao.get_node_by_agent_id(body["agent_id"]) is None
+
+
+async def test_a_request_approved_before_the_server_had_its_hosts_address_gets_403_at_collect(
+    service: NodeControlService, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "this_host_address", "")
+    name = _name()
+    asked = await service.request_join(agent_id=name, host="127.0.0.1", capabilities={}, version="0.3.1", source_ip="192.0.2.9")
+    await service.decide_join_request(request_id=uuid.UUID(asked["id"]), approve=True, decided_by=None)
+    monkeypatch.setattr(settings, "this_host_address", "10.9.8.7")
+    application = get_app()
+    application.dependency_overrides[get_node_control_service] = lambda: service
+    async with AsyncClient(transport=ASGITransport(app=application), base_url="http://test") as client:
+        answer = await client.post(f"/api/admin/system/nodes/join-requests/{asked['id']}/collect",
+                                   json={"poll_secret": asked["poll_secret"]})
+    assert answer.status_code == 403
+    assert "faden deploy --local-node" in answer.json()["detail"]
+    assert await service._dao.get_node_by_agent_id(name) is None
