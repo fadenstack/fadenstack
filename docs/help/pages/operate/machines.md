@@ -31,6 +31,10 @@ The console calls them **Machines**. The agent, the API and some messages still 
 
 The machine is listed as **healthy**, and its page shows its GPUs. Next: put it in a [cluster](clusters.md).
 
+To add the computer the server itself runs on, run `faden deploy --local-node` on it (see
+[Server and models on one machine](installing.md#server-and-models-on-one-machine)). The install line from
+**Add a machine** is refused there if the agent reports a loopback address, such as 127.0.0.1 or localhost.
+
 From 0.7.5, a machine joins under a name made from its machine ID: `machine-` and twelve characters on Linux, `mac-`
 and twelve characters on a Mac, such as `mac-3f9a2c1b7d04`. The name holds nothing of the machine's hostname, which
 often carries a person's name. An agent ID set in the agent's configuration takes its place. A machine that joined
@@ -331,6 +335,7 @@ it did the first time.
 | **`ERROR: on a Mac the agent installs as a system service. Run this with sudo`** | Run the line as the console gives it, with `sudo`, as a user who may use `sudo`. |
 | **`… _fadenagent … Refusing to continue`** on a Mac | An account of that name exists that Fadenstack did not create, or that changed since. Nothing was changed; ask whoever manages the Mac. |
 | The machine never shows up for approval | A request expires if nobody approves it in time; run the line again for a new code. If the machine cannot reach the server at all, the installer says `could not reach` with the address: pick another address in **Add a machine**. |
+| The installer stops with **`Enrollment refused (403): …`** or only a 403 | The machine reports a loopback address, such as 127.0.0.1 or localhost. If it is the computer the server runs on, add it with `faden deploy --local-node`. |
 | The machine joined but shows no GPU | The driver works in your shell but not for the service. Check that `nvidia-smi` is on a standard path, and that the service runs the agent you installed: `sudo systemctl show faden-agent -p ExecStart` (or `systemctl --user show faden-agent -p ExecStart`). |
 | System Updates fails and says to run `sudo faden-agent init` | Run it once on that machine, then try again. Updating the agent does not run it. |
 | `sudo faden-agent init` refuses because of `/opt` | A user other than root may change `/opt` or a folder above it. Make sure only root can change them, then run init again. |

@@ -37,6 +37,11 @@ ist dasselbe.
 Die Maschine wird als **healthy** aufgeführt, und ihre Seite zeigt ihre GPUs. Als Nächstes: Nehmen Sie sie in einen
 [Cluster](clusters.md) auf.
 
+Um den Computer hinzuzufügen, auf dem der Server selbst läuft, führen Sie dort `faden deploy --local-node` aus (siehe
+[Server und Modelle auf einer Maschine](installing.md#server-and-models-on-one-machine)). Die Installationszeile aus
+**Maschine hinzufügen** wird dort abgelehnt, wenn der Agent eine Loopback-Adresse meldet, etwa 127.0.0.1 oder
+localhost.
+
 Ab 0.7.5 tritt eine Maschine unter einem Namen bei, der aus ihrer Maschinen-ID gebildet wird: `machine-` und zwölf
 Zeichen unter Linux, `mac-` und zwölf Zeichen auf einem Mac, etwa `mac-3f9a2c1b7d04`. Der Name enthält nichts vom
 Hostnamen der Maschine, der oft den Namen einer Person trägt. Ist in der Konfiguration des Agents eine Agent-ID
@@ -356,6 +361,7 @@ erneut auf ihr aus; sie stellt dann wie beim ersten Mal eine Beitrittsanfrage.
 | **`ERROR: on a Mac the agent installs as a system service. Run this with sudo`** | Führen Sie die Zeile so aus, wie die Konsole sie anzeigt, mit `sudo`, als Benutzer, der `sudo` verwenden darf. |
 | **`… _fadenagent … Refusing to continue`** auf einem Mac | Es gibt ein Konto dieses Namens, das Fadenstack nicht angelegt hat oder das sich seitdem verändert hat. Es wurde nichts geändert; fragen Sie, wer den Mac verwaltet. |
 | Die Maschine erscheint nie zur Genehmigung | Eine Anfrage läuft ab, wenn sie niemand rechtzeitig genehmigt; führen Sie die Zeile erneut aus, um einen neuen Code zu erhalten. Kann die Maschine den Server überhaupt nicht erreichen, meldet das Installationsprogramm `could not reach` mit der Adresse: Wählen Sie in **Maschine hinzufügen** eine andere Adresse. |
+| Das Installationsprogramm bricht mit **`Enrollment refused (403): …`** oder nur mit einer 403 ab | Die Maschine meldet eine Loopback-Adresse, etwa 127.0.0.1 oder localhost. Ist es der Computer, auf dem der Server läuft, fügen Sie ihn mit `faden deploy --local-node` hinzu. |
 | Die Maschine ist beigetreten, zeigt aber keine GPU | Der Treiber funktioniert in Ihrer Shell, aber nicht für den Dienst. Prüfen Sie, ob `nvidia-smi` in einem Standardpfad liegt und ob der Dienst den Agent ausführt, den Sie installiert haben: `sudo systemctl show faden-agent -p ExecStart` (oder `systemctl --user show faden-agent -p ExecStart`). |
 | Systemaktualisierungen schlägt fehl und nennt `sudo faden-agent init` | Führen Sie es einmal auf dieser Maschine aus und versuchen Sie es erneut. Ein Update des Agents führt es nicht aus. |
 | `sudo faden-agent init` lehnt wegen `/opt` ab | Ein anderer Benutzer als root darf `/opt` oder einen Ordner darüber ändern. Sorgen Sie dafür, dass nur root sie ändern darf, und führen Sie init erneut aus. |
