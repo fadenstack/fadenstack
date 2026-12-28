@@ -162,7 +162,7 @@ class UpstreamClients:
 
     def __init__(self) -> None:
         self._http: dict[str, _Entry] = {}
-        self._openai: dict[tuple[str, str, str], _Entry] = {}
+        self._openai: dict[tuple[str, str, str, bool], _Entry] = {}
         self._handler: dict[str, _Entry] = {}
         self._contexts: dict[str, ssl.SSLContext | bool] = {}
 
@@ -190,18 +190,24 @@ class UpstreamClients:
         entry.used = time.monotonic()
         return entry.client
 
-    def openai(self, tls: UpstreamTls, *, base_url: str, api_key: str | None) -> Any:
-        """An ``AsyncOpenAI`` for LiteLLM's OpenAI-compatible path, over :meth:`http`'s client."""
+    def openai(self, tls: UpstreamTls, *, base_url: str, api_key: str | None, whole: bool = False) -> Any:
+        """An ``AsyncOpenAI`` for LiteLLM's OpenAI-compatible path, over :meth:`http`'s client.
+
+        A *whole* answer gets a client of its own, which tries each call once (``llm_adapter`` tries a
+        failed connection, a 429 or a 5xx again itself, a timeout never). LiteLLM sets a call's
+        ``max_retries`` on the client it is given, so on a shared client it would reach the streams too.
+        """
         from openai import AsyncOpenAI  # noqa: PLC0415
 
         # Taken on every use, so the httpx client under it never looks idle.
         http = self.http(tls)
         # The key itself: it never leaves this process's memory, and the client under it holds it anyway.
-        key = (tls.digest, base_url, api_key or "")
+        key = (tls.digest, base_url, api_key or "", whole)
         entry = self._openai.get(key)
         if entry is None or getattr(entry.client, "_client", http) is not http:
             entry = _Entry(AsyncOpenAI(
-                base_url=base_url, api_key=api_key or "EMPTY", http_client=http, max_retries=2,
+                base_url=base_url, api_key=api_key or "EMPTY", http_client=http,
+                max_retries=0 if whole else 2,
             ))
             self._openai[key] = entry
         entry.used = time.monotonic()

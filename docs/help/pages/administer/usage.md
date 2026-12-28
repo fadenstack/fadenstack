@@ -39,7 +39,7 @@ Each figure on the usage pages counts:
 | Figure | What it counts |
 |---|---|
 | **Requests** | Every request that reached the gateway, failed and refused ones included. Below it, how many of them: |
-| … failed | Ended in an error (HTTP status 400 or higher). Refusals by a limit are not counted here. |
+| … failed | Ended in an error (HTTP status 400 or higher). Refusals by a limit are not counted here. A request whose client left before its answer was done counts here too, with status 499. |
 | … refused by a limit | Refused before they ran (see [Limits for the whole instance](#limits-for-the-whole-instance)). They used no tokens. |
 | **Input tokens** | What was sent to the model, cached tokens included. Below it, how many *of them cached*: the part the model or its provider took from a cache. |
 | **Output tokens** | What the model wrote, its reasoning included. Below it, how many *of them reasoning*: the part a reasoning model spent thinking before it answered. |
@@ -252,7 +252,12 @@ three for `-tokens` (the reset as OpenAI writes it, for example `12s`).
 ## Where the numbers come from
 
 - **Tokens** are what the model's provider reported for the request. Where it reports none, Fadenstack counts
-  them itself or estimates them; the request log says which (`provider`, `counted` or `estimated`).
+  them itself or estimates them; the request log says which (`provider`, `counted` or `estimated`). When a
+  client leaves before its answer is done, Fadenstack estimates the tokens of the request sent to the model. For a
+  streamed answer, it also estimates the text the client got by then. If the stream had tool rounds, their tool
+  calls and the requests after them are not counted. For an answer that is not streamed, each round the model
+  finished between tool calls counts too. Fadenstack uses the model's own figures for it, or an estimate where
+  the model gave none.
 - **Costs** are estimates: the tokens at the price set for the model when the request ran. They do not change
   what a provider bills you. A model without a price adds no cost; figures in more than one currency are shown
   per currency, never converted.

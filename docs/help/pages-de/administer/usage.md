@@ -40,7 +40,7 @@ Jede Zahl auf den Nutzungsseiten zählt:
 | Zahl | Was sie zählt |
 |---|---|
 | **Anfragen** | Jede Anfrage, die das Gateway erreicht hat, fehlgeschlagene und abgelehnte eingeschlossen. Darunter, wie viele davon: |
-| … fehlgeschlagen | Mit einem Fehler geendet (HTTP-Status 400 oder höher). Ablehnungen durch ein Limit zählen hier nicht. |
+| … fehlgeschlagen | Mit einem Fehler geendet (HTTP-Status 400 oder höher). Ablehnungen durch ein Limit zählen hier nicht. Eine Anfrage, deren Client vor dem Ende der Antwort gegangen ist, zählt hier auch, mit Status 499. |
 | … von einem Limit abgelehnt | Abgelehnt, bevor sie liefen (siehe [Limits für die ganze Instanz](#limits-for-the-whole-instance)). Sie haben keine Tokens verbraucht. |
 | **Eingabe-Tokens** | Was an das Modell ging, einschließlich zwischengespeicherter Tokens. Darunter, wie viele *davon aus dem Cache*: der Teil, den das Modell oder sein Provider aus einem Cache genommen hat. |
 | **Ausgabe-Tokens** | Was das Modell geschrieben hat, einschließlich seines Nachdenkens. Darunter, wie viele *davon für Reasoning*: der Teil, den ein Reasoning-Modell zum Nachdenken brauchte, bevor es antwortete. |
@@ -273,7 +273,11 @@ schreibt, z. B. `12s`).
 
 - **Tokens** sind, was der Provider des Modells für die Anfrage gemeldet hat. Meldet er keine, zählt Fadenstack
   sie selbst oder schätzt sie; das Anfrageprotokoll hält fest, welches davon (`provider`, `counted` oder
-  `estimated`).
+  `estimated`). Geht ein Client, bevor seine Antwort fertig ist, schätzt Fadenstack die Tokens der Anfrage, die an
+  das Modell ging. Bei einer gestreamten Antwort schätzt es auch den Text, den der Client bis dahin bekommen hat.
+  Hatte der Stream Tool-Runden, zählen deren Tool-Aufrufe und die Anfragen danach nicht. Bei einer Antwort, die
+  nicht gestreamt wird, zählt auch jede Runde, die das Modell zwischen Tool-Aufrufen beendet hat. Fadenstack nimmt
+  dafür die Zahlen des Modells oder schätzt, wo es keine genannt hat.
 - **Kosten** sind Schätzungen: die Tokens zu dem Preis, der für das Modell galt, als die Anfrage lief. Sie
   ändern nichts an dem, was ein Provider Ihnen in Rechnung stellt. Ein Modell ohne Preis verursacht keine
   Kosten; Zahlen in mehreren Währungen erscheinen je Währung, nie umgerechnet.

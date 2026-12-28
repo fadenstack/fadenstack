@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -64,7 +65,13 @@ from faden_gateway.services.gateway.schemas import (
     SessionToolPolicyPatchDTO,
     ToolAvailabilityResponse,
 )
-from faden_gateway.services.gateway.service import GatewayService, StreamingGatewayResponse
+from faden_gateway.services.gateway.service import (
+    CLIENT_CLOSED,
+    CLIENT_CLOSED_CODE,
+    GatewayResponse,
+    GatewayService,
+    StreamingGatewayResponse,
+)
 from faden_gateway.services.gateway.stream_buffer import StreamBuffer
 from faden_gateway.services.gateway.turn_log import TurnLog
 from faden_gateway.services.registry import service_registry
@@ -651,12 +658,12 @@ async def create_embeddings(
         payload = await _get_json_payload(request)
         EmbeddingsRequest.model_validate(payload)
         request_id = _request_id(request)
-        routed = await service.route_non_stream(
+        routed = await _while_connected(request, service.route_non_stream(
             auth=auth,
             endpoint="/v1/embeddings",
             payload=payload,
             request_id=request_id,
-        )
+        ))
         response = JSONResponse(
             status_code=routed.status_code, content=routed.payload, headers=routed.headers,
         )
@@ -716,13 +723,13 @@ async def serve_images(
                 )
             body = body.model_copy(update={"model": alias})
         request_id = _request_id(request)
-        routed = await service.route_non_stream(
+        routed = await _while_connected(request, service.route_non_stream(
             auth=auth,
             endpoint="/v1/images/generations",
             payload=body.model_dump(exclude_none=True),
             request_id=request_id,
             agent=agent,
-        )
+        ))
         response = JSONResponse(
             status_code=routed.status_code, content=routed.payload, headers=routed.headers,
         )
@@ -754,12 +761,12 @@ async def create_rerank(
         payload = await _get_json_payload(request)
         RerankRequest.model_validate(payload)
         request_id = _request_id(request)
-        routed = await service.route_non_stream(
+        routed = await _while_connected(request, service.route_non_stream(
             auth=auth,
             endpoint="/v1/rerank",
             payload=payload,
             request_id=request_id,
-        )
+        ))
         response = JSONResponse(
             status_code=routed.status_code, content=routed.payload, headers=routed.headers,
         )
@@ -875,7 +882,7 @@ async def serve_chat_completions(
             )
             return _streamed_response(streamed, request_id)
 
-        non_stream = await service.route_non_stream(
+        non_stream = await _while_connected(request, service.route_non_stream(
             auth=auth,
             endpoint="/v1/chat/completions",
             payload=payload,
@@ -887,7 +894,7 @@ async def serve_chat_completions(
             tool_mode=tool_mode,
             purpose=purpose,
             context_factor=context_factor if isinstance(context_factor, (int, float)) else 1.0,
-        )
+        ))
         json_response = JSONResponse(
             status_code=non_stream.status_code,
             content=non_stream.payload,
@@ -1229,6 +1236,40 @@ def _session_id(value: Any, request_id: str) -> str | None:
             return str(uuid.UUID(value))
     logger.warning("Request %s: its session_id does not fit the request log and is left out", request_id)
     return None
+
+
+async def _left(request: Request) -> None:
+    """Return once the client has closed its connection (its body is read by then)."""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+async def _while_connected(request: Request, work: Awaitable[GatewayResponse]) -> GatewayResponse:
+    """*work*, stopped when the client closes its connection before it is done.
+
+    A whole answer sends nothing until it is done, so a client that left went unnoticed: the model
+    wrote an answer nobody would read, on a slot others waited for. Stopping the work closes its call
+    to the model; the work's own end gives the slot back and writes the request's row (499,
+    ``service.CLIENT_CLOSED``) before this returns. A stream needs none of this: Starlette stops it.
+    """
+    doing = asyncio.ensure_future(work)
+    leaving = asyncio.ensure_future(_left(request))
+    try:
+        await asyncio.wait((doing, leaving), return_when=asyncio.FIRST_COMPLETED)
+    except asyncio.CancelledError:
+        doing.cancel()
+        raise
+    finally:
+        leaving.cancel()
+    if doing.done():
+        return doing.result()
+    doing.cancel()
+    await asyncio.gather(doing, return_exceptions=True)
+    gone = GatewayError(
+        status_code=CLIENT_CLOSED, message="The client closed the connection.", code=CLIENT_CLOSED_CODE,
+    )
+    gone.logged = True  # the work's own end wrote the row
+    raise gone
 
 
 async def _get_json_payload(request: Request, *, max_bytes: int | None = None) -> dict[str, Any]:
