@@ -2042,11 +2042,19 @@ def _cmd_start_linux_user(agent_bin: str, env_lines: list[str]) -> None:
 def _agent_binary() -> str | None:
     """Where this agent is installed, for the service unit to point at.
 
+    A built agent is the file this process runs from. An update installs the
+    new build and runs it to set up the service, so the unit must name that
+    file. Looked up on PATH instead, an older copy earlier on PATH won (sudo's
+    PATH has /usr/local/bin and no ~/.local/bin): the unit kept starting the
+    old build, and the agent stayed down once that copy was removed.
+
     ``shutil.which`` alone finds it only when its directory is on PATH, which
     a virtualenv install is not unless the venv is activated -- and a service
     unit does not activate anything. But the process running this code *is*
     the agent, so its own path is the answer whenever ``which`` has none.
     """
+    if getattr(sys, "frozen", False):
+        return os.path.abspath(sys.executable)
     found = shutil.which("faden-agent")
     if found:
         return found
