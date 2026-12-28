@@ -140,7 +140,7 @@ export interface DataTableProps<T> {
   columnFilters?: ColumnFilter[];
   /** Called when the user clicks the refresh icon. */
   onRefresh?: () => void;
-  /** Placeholder text for the search input. */
+  /** Placeholder text for the search input; without one, `common.search_placeholder` in the reader's language. */
   searchPlaceholder?: string;
   /** Row click handler. */
   onRowClick?: (row: T) => void;
@@ -205,7 +205,7 @@ export function DataTable<T>({
   toolbarActions,
   columnFilters = [],
   onRefresh,
-  searchPlaceholder = "Search…",
+  searchPlaceholder,
   onRowClick,
   pagination,
   pageSizeOptions = [10, 25, 50, 100],
@@ -370,7 +370,7 @@ export function DataTable<T>({
             {/* Global search */}
             <TextField
               size="small"
-              placeholder={searchPlaceholder}
+              placeholder={searchPlaceholder ?? t("common.search_placeholder")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               sx={{ width: 200 }}

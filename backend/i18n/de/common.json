@@ -849,6 +849,7 @@
     "enabled": "Aktiviert",
     "error_unexpected": "Etwas ist schiefgelaufen.",
     "refresh": "Aktualisieren",
+    "search_placeholder": "Suchen…",
     "saving": "Wird gespeichert…",
     "skip": "Überspringen",
     "mode": "Modus",
@@ -4616,7 +4617,7 @@
         "read": "Lesen",
         "write": "Schreiben",
         "destructive": "Zerstörend",
-        "unknown": "Nicht eingestuft (fragt immer)"
+        "unknown": "Nicht eingestuft (fragt)"
       },
       "status": {
         "new": {
@@ -4839,7 +4840,7 @@
       "place_app": "App",
       "place_desk": "Schreibtisch",
       "target_argument": "Argument",
-      "place_help": "Ort: das Argument (ein JSON-Pointer wie /path), das angibt, wo ein Aufruf handelt, und welche Art von Ort es ist. Eine Arbeitsfreigabe deckt die Aufrufe eines Tools nur an den Orten, die sie nennt; ein Tool ohne Ort fragt unter einer solchen Freigabe immer nach."
+      "place_help": "Ort: das Argument (ein JSON-Pointer wie /path), das angibt, wo ein Aufruf handelt, und welche Art von Ort es ist. Eine Arbeitsfreigabe deckt die Aufrufe eines Tools nur an den Orten, die sie nennt. Eine solche Freigabe deckt ein Tool ohne Ort nicht ab."
     },
     "versions": {
       "version": "Version",
@@ -5029,7 +5030,7 @@
       "category": "Kategorie",
       "enabled": "Aktiv",
       "off": "Aus",
-      "allow_help": "Lässt ein lesendes oder schreibendes Tool ohne die Frage des Tool-Modus laufen. Ein zerstörendes oder nicht eingestuftes Tool fragt weiter.",
+      "allow_help": "Lässt ein lesendes oder schreibendes Tool ohne die Frage des Tool-Modus laufen. Ein zerstörendes oder nicht eingestuftes Tool fragt außerhalb von Bypass weiter.",
       "allow_open_world_note": "Bei einem Tool, das über Ihre Organisation hinausreicht, etwa der Websuche, heißt „Erlauben“: Es läuft ohne Nachfrage, auch im Modus „Fragen“. Was es sendet, verlässt Ihre Organisation dann ohne Rückfrage.",
       "allow_every_tool": "Eine Erlaubnis nennt die Tools, für die sie gilt: Das Muster beginnt mit mindestens 3 Zeichen vor einem * (web_search, mcp.github.*).",
       "allow_every_server": "Eine Erlaubnis für MCP-Tools nennt den Server vor einem * (mcp.github.*, nicht mcp.*).",
@@ -5042,7 +5043,7 @@
     },
     "classes": {
       "title": "Tool-Klassen",
-      "description": "Was Tools tun — lesen, schreiben oder zerstören —, damit die Tool-Modi danach handeln. Ein Tool ohne Klasse ist nicht klassifiziert und fragt immer nach.",
+      "description": "Was Tools tun (lesen, schreiben oder zerstören), damit die Tool-Modi danach handeln. Ein Tool, das niemand einstuft, ist nicht eingestuft: Außerhalb von Bypass fragt es, bevor es läuft, und „Nur lesen“ bietet es nicht an.",
       "add": "Klasse hinzufügen",
       "create_title": "Neue Tool-Klasse",
       "edit_title": "Tool-Klasse bearbeiten",
@@ -5052,7 +5053,7 @@
       "annotations": "Wie sein MCP-Server angibt",
       "help_read": "Liest nur: läuft in jedem Modus außer Aus.",
       "help_write": "Ändert etwas: läuft in Auto, fragt in Nachfragen.",
-      "help_destructive": "Löscht oder ist nicht rückgängig zu machen: fragt immer nach.",
+      "help_destructive": "Löscht oder ist nicht rückgängig zu machen: Außerhalb von Bypass fragt es, bevor es läuft, und „Nur lesen“ bietet es nicht an.",
       "help_annotations": "Den Angaben des MCP-Servers dieser Tools vertrauen.",
       "open_world": "Wirkt nach außen",
       "open_world_help": "Ob das Tool über die Organisation hinaus wirkt. Wird festgehalten und angezeigt.",
@@ -5064,10 +5065,10 @@
       "origin_sdk": "Vom SDK übernommen",
       "edit_default_note": "Beim Speichern wird dies Ihre Regel. Sie gilt dann vor dem Vertrag des Agenten.",
       "agent": "Agent",
-      "sdk_title": "Von SDKs vorgeschlagene Werkzeuge",
-      "sdk_description": "Was die SDKs für ihre eigenen Tools vorschlagen. In dieser Version lässt sich keines übernehmen, denn ein Tool einer App oder eines lokalen MCP-Servers kann denselben Namen tragen. Ein vorgeschlagenes Tool bleibt nicht eingestuft und fragt, bevor es läuft.",
-      "sdk_empty": "Keine App hat SDK-Werkzeuge vorgeschlagen.",
-      "sdk_tool": "Werkzeug",
+      "sdk_title": "Von SDKs vorgeschlagene Tools",
+      "sdk_description": "Was die SDKs für ihre eigenen Tools vorschlagen. In dieser Version lässt sich keines übernehmen, denn ein Tool einer App oder eines lokalen MCP-Servers kann denselben Namen tragen. Ein vorgeschlagenes Tool bleibt nicht eingestuft: Außerhalb von Bypass fragt es, bevor es läuft, und „Nur lesen“ bietet es nicht an.",
+      "sdk_empty": "Keine App hat SDK-Tools vorgeschlagen.",
+      "sdk_tool": "Tool",
       "sdk_declared_class": "Vorgeschlagene Klasse",
       "sdk_declared_by": "SDK",
       "sdk_status": "Status",
@@ -5075,13 +5076,13 @@
       "sdk_status_accepted": "Übernommen",
       "sdk_status_changed": "Geändert",
       "sdk_accept": "Übernehmen",
-      "sdk_accept_title": "SDK-Werkzeug übernehmen",
-      "sdk_accept_help": "Die gewählte Klasse gilt für diesen Agenten und genau diesen Namen. Ein umbenanntes Werkzeug ist wieder nicht eingestuft.",
+      "sdk_accept_title": "SDK-Tool übernehmen",
+      "sdk_accept_help": "Die gewählte Klasse gilt für diesen Agenten und genau diesen Namen. Ein umbenanntes Tool ist wieder nicht eingestuft.",
       "sdk_lower_warning": "Diese Klasse ist niedriger, als das SDK vorschlägt.",
       "sdk_variants_disagree": "Apps uneinig",
       "sdk_variants_disagree_help": "Die Manifeste dieser App-Version schlagen für dieses Tool verschiedene Klassen oder Reichweiten vor. Angezeigt wird die strengere.",
       "sdk_not_acceptable": "Bleibt nicht eingestuft",
-      "sdk_not_acceptable_help": "In dieser Version lässt sich kein SDK-Tool übernehmen. Ein Tool einer App oder eines lokalen MCP-Servers kann denselben Namen tragen, und die Klasse würde auch dafür gelten. Das Tool fragt, bevor es läuft."
+      "sdk_not_acceptable_help": "In dieser Version lässt sich kein SDK-Tool übernehmen. Ein Tool einer App oder eines lokalen MCP-Servers kann denselben Namen tragen, und die Klasse würde auch dafür gelten. Außerhalb von Bypass fragt das Tool, bevor es läuft, und „Nur lesen“ bietet es nicht an."
     },
     "decisions": {
       "title": "Entscheidungen",

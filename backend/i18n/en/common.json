@@ -844,6 +844,7 @@
     "enabled": "Enabled",
     "error_unexpected": "Something went wrong.",
     "refresh": "Refresh",
+    "search_placeholder": "Search…",
     "saving": "Saving…",
     "skip": "Skip",
     "mode": "Mode",
@@ -4614,7 +4615,7 @@
         "read": "Read",
         "write": "Write",
         "destructive": "Destructive",
-        "unknown": "Unclassified (always asks)"
+        "unknown": "Unclassified (asks)"
       },
       "status": {
         "new": {
@@ -4837,7 +4838,7 @@
       "place_app": "App",
       "place_desk": "Desk",
       "target_argument": "Argument",
-      "place_help": "Place: the argument (a JSON pointer such as /path) that says where a call acts, and what kind of place it is. A work grant covers a tool's calls only inside the places it names; a tool without a place always asks under such a grant."
+      "place_help": "Place: the argument (a JSON pointer such as /path) that says where a call acts, and what kind of place it is. A work grant covers a tool's calls only inside the places it names. Such a grant does not cover a tool without a place."
     },
     "versions": {
       "version": "Version",
@@ -5027,7 +5028,7 @@
       "category": "Category",
       "enabled": "Enabled",
       "off": "Off",
-      "allow_help": "Lets a read or write tool run without the tool mode's question. A destructive or unclassified tool still asks.",
+      "allow_help": "Lets a read or write tool run without the tool mode's question. A destructive or unclassified tool still asks outside Bypass.",
       "allow_open_world_note": "For a tool that reaches outside your organisation, such as web search, Allow means it runs without asking, also in the Ask mode. What it sends then leaves your organisation without a question.",
       "allow_every_tool": "An allow names the tools it is for: the pattern starts with at least 3 characters before any * (web_search, mcp.github.*).",
       "allow_every_server": "An allow for MCP tools names the server before any * (mcp.github.*, not mcp.*).",
@@ -5040,7 +5041,7 @@
     },
     "classes": {
       "title": "Tool classes",
-      "description": "What tools do — read, write or destructive — for the tool modes to act on. A tool no rule classifies is unclassified and always asks.",
+      "description": "What tools do (read, write or destructive), for the tool modes to act on. A tool nobody classifies is unclassified: outside Bypass it asks before it runs, and Read only does not offer it.",
       "add": "Add class",
       "create_title": "New tool class",
       "edit_title": "Edit tool class",
@@ -5050,7 +5051,7 @@
       "annotations": "As its MCP server says",
       "help_read": "Only reads: runs in every mode but Off.",
       "help_write": "Changes things: runs in Auto, asks in Ask.",
-      "help_destructive": "Deletes or cannot be undone: always asks.",
+      "help_destructive": "Deletes or cannot be undone: outside Bypass it asks before it runs, and Read only does not offer it.",
       "help_annotations": "Trust the annotations of these tools' MCP server.",
       "open_world": "Reaches outside",
       "open_world_help": "Whether the tool reaches outside the organisation. Recorded and shown.",
@@ -5063,7 +5064,7 @@
       "edit_default_note": "Saving makes this your rule. It then comes before the agent's contract.",
       "agent": "Agent",
       "sdk_title": "Tools the SDKs propose",
-      "sdk_description": "What the SDKs propose for their own tools. In this version none can be accepted, because an app's tool or a local MCP server's tool may carry the same name. A proposed tool stays unclassified and asks before it runs.",
+      "sdk_description": "What the SDKs propose for their own tools. In this version none can be accepted, because an app's tool or a local MCP server's tool may carry the same name. A proposed tool stays unclassified: outside Bypass it asks before it runs, and Read only does not offer it.",
       "sdk_empty": "No app has proposed SDK tools.",
       "sdk_tool": "Tool",
       "sdk_declared_class": "Proposed class",
@@ -5079,7 +5080,7 @@
       "sdk_variants_disagree": "Apps disagree",
       "sdk_variants_disagree_help": "This app version's manifests propose different classes or reach for this tool. The stricter one is shown.",
       "sdk_not_acceptable": "Stays unclassified",
-      "sdk_not_acceptable_help": "No SDK tool can be accepted in this version. An app's tool or a local MCP server's tool may carry the same name, and the class would reach it too. The tool asks before it runs."
+      "sdk_not_acceptable_help": "No SDK tool can be accepted in this version. An app's tool or a local MCP server's tool may carry the same name, and the class would reach it too. Outside Bypass the tool asks before it runs, and Read only does not offer it."
     },
     "decisions": {
       "title": "Decisions",

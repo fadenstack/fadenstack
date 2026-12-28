@@ -844,6 +844,7 @@
     "enabled": "Activé",
     "error_unexpected": "Une erreur est survenue.",
     "refresh": "Actualiser",
+    "search_placeholder": "Rechercher…",
     "saving": "Enregistrement…",
     "skip": "Passer",
     "mode": "Mode",
@@ -4616,7 +4617,7 @@
         "read": "Lecture",
         "write": "Écriture",
         "destructive": "Destructif",
-        "unknown": "Non classé (demande toujours)"
+        "unknown": "Non classé (demande)"
       },
       "status": {
         "new": {
@@ -4839,7 +4840,7 @@
       "place_app": "Application",
       "place_desk": "Bureau",
       "target_argument": "Argument",
-      "place_help": "Lieu : l'argument (un pointeur JSON tel que /path) qui indique où agit un appel, et de quel type de lieu il s'agit. Une autorisation de travail ne couvre les appels d'un outil que dans les lieux qu'elle nomme ; un outil sans lieu demande toujours sous une telle autorisation."
+      "place_help": "Lieu : l'argument (un pointeur JSON tel que /path) qui indique où agit un appel, et de quel type de lieu il s'agit. Une autorisation de travail ne couvre les appels d'un outil que dans les lieux qu'elle nomme. Une telle autorisation ne couvre pas un outil sans lieu."
     },
     "versions": {
       "version": "Version",
@@ -5029,7 +5030,7 @@
       "category": "Catégorie",
       "enabled": "Active",
       "off": "Désactivée",
-      "allow_help": "Laisse un outil de lecture ou d'écriture s'exécuter sans la question du mode d'outils. Un outil destructif ou non classé demande toujours.",
+      "allow_help": "Laisse un outil de lecture ou d'écriture s'exécuter sans la question du mode d'outils. Un outil destructif ou non classé continue de demander en dehors de Bypass.",
       "allow_open_world_note": "Pour un outil qui sort de votre organisation, comme la recherche web, « Autoriser » signifie qu'il s'exécute sans demander, aussi en mode « Demander ». Ce qu'il envoie quitte alors votre organisation sans question.",
       "allow_every_tool": "Une autorisation nomme les outils qu'elle vise : le motif commence par au moins 3 caractères avant tout * (web_search, mcp.github.*).",
       "allow_every_server": "Une autorisation pour des outils MCP nomme le serveur avant tout * (mcp.github.*, pas mcp.*).",
@@ -5042,7 +5043,7 @@
     },
     "classes": {
       "title": "Classes d'outils",
-      "description": "Ce que font les outils — lire, écrire ou détruire — pour que les modes d'outils en tiennent compte. Un outil qu'aucune règle ne classe n'est pas classé et demande toujours.",
+      "description": "Ce que font les outils (lire, écrire ou détruire), pour que les modes d'outils en tiennent compte. Un outil que personne ne classe n'est pas classé : en dehors de Bypass, il demande avant de s'exécuter, et « Lecture seule » ne le propose pas.",
       "add": "Ajouter une classe",
       "create_title": "Nouvelle classe d'outil",
       "edit_title": "Modifier la classe d'outil",
@@ -5052,7 +5053,7 @@
       "annotations": "Selon son serveur MCP",
       "help_read": "Lit seulement : s'exécute dans tous les modes sauf Désactivé.",
       "help_write": "Modifie quelque chose : s'exécute en Auto, demande en Demander.",
-      "help_destructive": "Supprime ou est irréversible : demande toujours.",
+      "help_destructive": "Supprime ou est irréversible : en dehors de Bypass, il demande avant de s'exécuter, et « Lecture seule » ne le propose pas.",
       "help_annotations": "Faire confiance aux annotations du serveur MCP de ces outils.",
       "open_world": "Agit à l'extérieur",
       "open_world_help": "Si l'outil agit au-delà de l'organisation. Enregistré et affiché.",
@@ -5065,7 +5066,7 @@
       "edit_default_note": "En enregistrant, cette règle devient la vôtre. Elle passe alors avant le contrat de l'agent.",
       "agent": "Agent",
       "sdk_title": "Outils proposés par les SDK",
-      "sdk_description": "Ce que les SDK proposent pour leurs propres outils. Dans cette version, aucun ne peut être accepté, car un outil d'une app ou d'un serveur MCP local peut porter le même nom. Un outil proposé reste non classé et demande avant de s'exécuter.",
+      "sdk_description": "Ce que les SDK proposent pour leurs propres outils. Dans cette version, aucun ne peut être accepté, car un outil d'une app ou d'un serveur MCP local peut porter le même nom. Un outil proposé reste non classé : en dehors de Bypass, il demande avant de s'exécuter, et « Lecture seule » ne le propose pas.",
       "sdk_empty": "Aucune application n'a proposé d'outils de SDK.",
       "sdk_tool": "Outil",
       "sdk_declared_class": "Classe proposée",
@@ -5081,7 +5082,7 @@
       "sdk_variants_disagree": "Apps en désaccord",
       "sdk_variants_disagree_help": "Les manifestes de cette version de l'app proposent des classes ou des portées différentes pour cet outil. La plus stricte est affichée.",
       "sdk_not_acceptable": "Reste non classé",
-      "sdk_not_acceptable_help": "Aucun outil de SDK ne peut être accepté dans cette version. Un outil d'une app ou d'un serveur MCP local peut porter le même nom, et la classe s'appliquerait aussi à lui. L'outil demande avant de s'exécuter."
+      "sdk_not_acceptable_help": "Aucun outil de SDK ne peut être accepté dans cette version. Un outil d'une app ou d'un serveur MCP local peut porter le même nom, et la classe s'appliquerait aussi à lui. En dehors de Bypass, l'outil demande avant de s'exécuter, et « Lecture seule » ne le propose pas."
     },
     "decisions": {
       "title": "Décisions",
