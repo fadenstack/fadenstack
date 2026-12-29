@@ -174,6 +174,7 @@ def test_vllm_spec_nvidia_default_is_the_current_image_without_legacy_flags(monk
     monkeypatch.setattr(vllm_adapter_module.platform, "machine", lambda: "x86_64")
     spec = _build(monkeypatch, _inventory(GpuVendor.NVIDIA), generic={"max_model_len": 4096})
     assert spec.image == settings.default_vllm_image
+    assert spec.cmd[:2] == ["--model", "org/model"]
     assert not {"--dtype", "--swap-space", "--enforce-eager", "--disable-frontend-multiprocessing"} & set(spec.cmd)
     assert not any(e.startswith("VLLM_ATTENTION_BACKEND=") for e in spec.env or [])
 
@@ -191,7 +192,8 @@ def test_vllm_spec_nvidia_legacy_gpu_uses_legacy_image_and_flags(monkeypatch: py
     cmd = spec.cmd
     # "Legacy GPU" ticked + NVIDIA → legacy (V0) image
     assert spec.image == settings.default_vllm_legacy_image
-    assert cmd[:2] == ["--model", "org/model"]
+    # Its `vllm serve` takes the model only as the first argument (x86 run, TITAN RTX, 29 Dec).
+    assert cmd[0] == "org/model" and "--model" not in cmd
     assert "--max-model-len" in cmd and "4096" in cmd
     # legacy GPU path: float16 dtype + 1GiB default swap
     assert "--dtype" in cmd and "float16" in cmd
