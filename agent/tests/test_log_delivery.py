@@ -184,12 +184,15 @@ async def test_a_push_of_only_too_old_lines_sends_nothing_and_counts_as_taken() 
     assert posted == []
 
 
-async def test_container_lines_older_than_a_week_are_left_out() -> None:
+async def test_container_lines_older_than_a_week_are_left_out_with_a_warning(caplog: pytest.LogCaptureFixture) -> None:
     posted: list[dict[str, Any]] = []
     now = time.time_ns()
-    assert await _loki_client(posted).push_streams(
-        labels={"container": "faden-rt-1"}, entries=[(now - 8 * _DAY_NS, "old"), (now, "new")])
+    with caplog.at_level("WARNING", logger="faden_agent.loki_client"):
+        assert await _loki_client(posted).push_streams(
+            labels={"container": "faden-rt-1"}, entries=[(now - 8 * _DAY_NS, "old"), (now, "new")])
     assert _sent(posted) == ["new"]
+    # The gap in the central log is named: which stream, and from when to when.
+    assert "Left out 1 log lines of faden-rt-1 from " in caplog.text
 
 
 async def test_a_refused_push_of_recent_lines_still_counts_as_refused() -> None:
