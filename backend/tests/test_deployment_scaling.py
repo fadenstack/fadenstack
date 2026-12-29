@@ -272,6 +272,49 @@ async def test_a_refused_scale_is_deployed_again(deployment_env, dbsession: Asyn
     assert len(fake.by_type(RUN)) == 1
 
 
+def _lowered_by_a_drain(dep: Any, replicas: int) -> None:
+    """What ``membership._lower_counts`` writes once Serve runs *replicas* copies."""
+    _scale(dep, replicas)
+    dep.observed_status_json = {
+        **dep.observed_status_json,
+        "last_scale": {"replicas": replicas, "at": "2026-12-29T17:21:13+00:00", "generation": dep.generation},
+    }
+
+
+@pytest.mark.anyio()
+async def test_a_count_a_drain_set_is_not_asked_for_again(deployment_env, dbsession: AsyncSession) -> None:
+    """A12 on the DGX pair: the second ask came back unreadable, and the redeploy stopped the last copy."""
+    dep, _node = deployment_env
+    app = await _deployed(dbsession, dep)
+    _scale(dep, 2)
+    await _reconcile_with(dbsession, dep, app, {"scaled": True})
+
+    _lowered_by_a_drain(dep, 1)
+    fake = await _reconcile_with(dbsession, dep, app, {"scaled": False, "reason": "error"})
+
+    assert fake.by_type(SCALE) == [], "Serve already runs the count the drain set"
+    assert fake.by_type(RUN) == [], "deploying again would replace the copy that serves"
+    assert dep.phase == "running"
+    again = await _reconcile_with(dbsession, dep, app, {"scaled": False, "reason": "error"})
+    assert again.by_type(SCALE) == [] and again.by_type(RUN) == []
+
+
+@pytest.mark.anyio()
+async def test_a_change_after_the_drain_is_scaled_as_usual(deployment_env, dbsession: AsyncSession) -> None:
+    dep, _node = deployment_env
+    app = await _deployed(dbsession, dep)
+    _scale(dep, 3)
+    await _reconcile_with(dbsession, dep, app, {"scaled": True})
+    _lowered_by_a_drain(dep, 2)
+
+    _scale(dep, 2)  # saved from the console: a new generation with the same count
+    fake = await _reconcile_with(dbsession, dep, app, {"scaled": True, "app_name": app, "replicas": 2})
+
+    (scale,) = fake.by_type(SCALE)
+    assert scale["payload"]["replicas"] == 2
+    assert fake.by_type(RUN) == []
+
+
 @pytest.mark.anyio()
 async def test_any_other_change_is_deployed_again(deployment_env, dbsession: AsyncSession) -> None:
     dep, _node = deployment_env

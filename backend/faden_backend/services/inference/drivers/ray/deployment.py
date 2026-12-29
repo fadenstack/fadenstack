@@ -1580,9 +1580,20 @@ class RayDeploymentManager:
         without the scaler, an agent that does not know the command, the app
         gone: the caller deploys it again. ``None`` when the outcome is
         unknown (the command timed out): the next pass resumes it.
+
+        ``True`` without asking Serve when a drain already scaled the app to
+        *count* for this very generation (``last_scale``, written by
+        ``membership._lower_counts``). Asking again for a count Serve already
+        has is not needed, and an answer that could not be read sent the app
+        to a redeploy: on the DGX pair, a drain's duplicate scale replaced the
+        model's last serving copy (A12, 29 Dec 2026).
         """
         if count is None or count < 1 or not _reported_run(deployment).get("external_scaler"):
             return False
+        last = (deployment.observed_status_json or {}).get("last_scale") or {}
+        if last.get("generation") == deployment.generation and last.get("replicas") == count:
+            log.info("Deployment %s: Serve already runs %d copies (scaled by a drain)", deployment.id, count)
+            return True
         try:
             result = await client.scale_serve_app(
                 head_node_id=facts.head_node_id,
@@ -1610,7 +1621,9 @@ class RayDeploymentManager:
             )
             return False
         observed_now = dict(deployment.observed_status_json or {})
-        observed_now["last_scale"] = {"replicas": count, "at": datetime.now(tz=UTC).isoformat()}
+        observed_now["last_scale"] = {
+            "replicas": count, "at": datetime.now(tz=UTC).isoformat(), "generation": deployment.generation,
+        }
         deployment.observed_status_json = observed_now
         log.info("Deployment %s scaled in place to %d copies", deployment.id, count)
         return True

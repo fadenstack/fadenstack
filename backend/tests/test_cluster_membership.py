@@ -454,6 +454,9 @@ async def test_a_model_with_a_copy_on_a_third_machine_is_lowered_at_once_after_t
                                   ("placement", env.head_node_id), ("stop", ("b-w",))]
     assert big.spec_json["scale"]["replicas"] == 1
     assert (await _drain(dbsession, env, worker))["lowered"][app]["to"] == 1
+    # The reconciler applies this generation without asking Serve for 1 copy again.
+    assert big.observed_status_json["last_scale"]["replicas"] == 1
+    assert big.observed_status_json["last_scale"]["generation"] == big.generation
 
 
 @pytest.mark.anyio()

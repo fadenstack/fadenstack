@@ -1041,6 +1041,15 @@ async def _lower_counts(
             deployment.phase = DeploymentPhase.STOPPING.value
             deployment.phase_message = "Stopped by a drain: its copies could not move."
         deployment.generation += 1
+        if after >= 1:
+            # Serve already runs *after* copies: the reconciler applies this
+            # generation without asking Serve for the same count again
+            # (``RayDeploymentManager._scale``).
+            observed = dict(deployment.observed_status_json or {})
+            observed["last_scale"] = {
+                "replicas": after, "at": _now().isoformat(), "generation": deployment.generation,
+            }
+            deployment.observed_status_json = observed
         record: dict[str, Any] = {"deployment_id": str(deployment.id), "replicas": before, "to": after}
         if after >= 1:
             await _shift_others(session, environment.id, node_id, app=app, old=before, new=after,
