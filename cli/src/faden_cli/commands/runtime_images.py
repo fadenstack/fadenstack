@@ -71,8 +71,12 @@ def run_step(cfg: FadenConfig, *, value: str | None = None) -> bool:
     image = rt.backend_image(cfg.env_path)
     info(f"Runtime images pinned by {image} ({', '.join(sorted(chosen))}):")
     console.print(
-        "  [dim]Machines download their runtime image from this server. The first pull is large"
-        " (about 10 GB per image); later upgrades fetch only what changed.[/dim]"
+        "  [dim]Machines download their runtime image from this server. The first pull is large."
+        " An x86_64 image is about 4.5 GB to download and takes up to 15 GB of disk."
+        " An aarch64 (DGX Spark) image is about 10 GB to download and takes up to 36 GB."
+        " This release pins three of each: all needs about 45 GB of download and up to 150 GB of disk."
+        " To fetch fewer, choose x86_64 or aarch64 (--runtime-images; --arch with faden runtime-images)."
+        " Later upgrades fetch only what changed.[/dim]"
     )
     try:
         report = rt.fetch(image, architectures=chosen)
