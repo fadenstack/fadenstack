@@ -97,20 +97,20 @@
       "where": "line 487"
     },
     {
-      "count": 1,
+      "count": 2,
       "file": "faden_backend/services/marketplace/hardware.py",
       "kind": "driver-import",
-      "reason": "Imports working_set_bytes from drivers.vllm_metal.admission.",
+      "reason": "Imports working_set_bytes from drivers.vllm_metal.admission, and machine_caps from drivers.ray for the room beside the server.",
       "removed_by": "step 7",
-      "where": "line 53"
+      "where": "lines 56, 82"
     },
     {
-      "count": 1,
+      "count": 2,
       "file": "faden_backend/services/marketplace/hardware.py",
       "kind": "key-compare",
-      "reason": "Builds Metal hardware descriptor by comparing driver to 'vllm-metal'.",
+      "reason": "Builds Metal hardware descriptor by comparing driver to 'vllm-metal', and reads the room beside the server only for 'ray'.",
       "removed_by": "step 7",
-      "where": "line 110"
+      "where": "lines 119, 143"
     },
     {
       "count": 1,
