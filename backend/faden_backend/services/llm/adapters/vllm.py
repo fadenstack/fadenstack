@@ -169,9 +169,11 @@ class VLLMAdapter(ProviderAdapter):
         # container command is deterministic regardless of image version
         # (older images used CMD ["serve"], newer ones bake "serve" into
         # ENTRYPOINT).  CMD then carries only the flags.
+        # The legacy image's `vllm serve` (v0.6.6) takes the model only as its first argument and exits on
+        # `--model` alone ("the following arguments are required: model_tag"); the other images keep `--model`.
         model_name = model.hf_repo_id or str(model.id)
         entrypoint = ["vllm", "serve"]
-        cmd = ["--model", model_name]
+        cmd = [model_name] if image == _VLLM_LEGACY_IMAGE else ["--model", model_name]
 
         # Generic config → vLLM flags
         if max_model_len := gc.get("max_model_len"):
