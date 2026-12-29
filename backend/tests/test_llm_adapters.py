@@ -169,10 +169,27 @@ def test_vllm_validate_mixed_gguf_safetensors_compatible() -> None:
 # ──────────────────────────────────────────────────────────────────────────────
 
 
-def test_vllm_spec_nvidia_default_uses_legacy_image_and_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_vllm_spec_nvidia_default_is_the_current_image_without_legacy_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The console sends enforce_eager only when "Legacy GPU" is ticked: unset is off (A9, .245, 29 Dec)."""
+    monkeypatch.setattr(vllm_adapter_module.platform, "machine", lambda: "x86_64")
     spec = _build(monkeypatch, _inventory(GpuVendor.NVIDIA), generic={"max_model_len": 4096})
+    assert spec.image == settings.default_vllm_image
+    assert not {"--dtype", "--swap-space", "--enforce-eager", "--disable-frontend-multiprocessing"} & set(spec.cmd)
+    assert not any(e.startswith("VLLM_ATTENTION_BACKEND=") for e in spec.env or [])
+
+
+@pytest.mark.parametrize("machine", ["aarch64", "arm64"])
+def test_vllm_spec_nvidia_on_arm_takes_the_arm_image(monkeypatch: pytest.MonkeyPatch, machine: str) -> None:
+    monkeypatch.setattr(vllm_adapter_module.platform, "machine", lambda: machine)
+    spec = _build(monkeypatch, _inventory(GpuVendor.NVIDIA), generic={"max_model_len": 4096})
+    assert spec.image == settings.default_vllm_nvidia_arm_image
+    assert "--enforce-eager" not in spec.cmd
+
+
+def test_vllm_spec_nvidia_legacy_gpu_uses_legacy_image_and_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = _build(monkeypatch, _inventory(GpuVendor.NVIDIA), generic={"max_model_len": 4096, "enforce_eager": True})
     cmd = spec.cmd
-    # enforce_eager defaults True + NVIDIA → legacy (V0) image
+    # "Legacy GPU" ticked + NVIDIA → legacy (V0) image
     assert spec.image == settings.default_vllm_legacy_image
     assert cmd[:2] == ["--model", "org/model"]
     assert "--max-model-len" in cmd and "4096" in cmd
@@ -248,7 +265,8 @@ def test_vllm_spec_offline_env_and_hf_cache_mount(monkeypatch: pytest.MonkeyPatc
     env = spec.env or []
     assert "HF_HUB_CACHE=/data/hf-cache" in env
     assert "HF_HUB_OFFLINE=1" in env and "TRANSFORMERS_OFFLINE=1" in env
-    assert spec.volumes == ["/host/models:/data/hf-cache"]
+    # The store holds every model on the server: read-only for the engine (ASVS 5.0 V13.2.2).
+    assert spec.volumes == ["/host/models:/data/hf-cache:ro"]
     # no --trust-remote-code → offline mode (no HF_HUB_OFFLINE=0)
     assert "HF_HUB_OFFLINE=0" not in env
 
@@ -261,6 +279,8 @@ def test_vllm_spec_trust_remote_code_enables_network(monkeypatch: pytest.MonkeyP
     )
     env = spec.env or []
     assert "HF_HUB_OFFLINE=0" in env and "TRANSFORMERS_OFFLINE=0" in env
+    # Its own code may fetch files into the cache: the one case the store is writable.
+    assert spec.volumes == ["/host/models:/data/hf-cache"]
 
 
 def test_vllm_spec_sends_no_usage_stats(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -325,7 +345,7 @@ def test_vllm_spec_legacy_image_has_no_off_form(monkeypatch: pytest.MonkeyPatch)
     spec = _build(
         monkeypatch,
         _inventory(GpuVendor.NVIDIA, has_gpu=False),
-        generic={"max_model_len": 4096},  # enforce_eager defaults on → legacy image
+        generic={"max_model_len": 4096, "enforce_eager": True},  # "Legacy GPU" ticked → legacy image
         provider_cfg={"engine_args": {"enable-prefix-caching": False}},
     )
     assert "--no-enable-prefix-caching" not in spec.cmd
@@ -334,7 +354,7 @@ def test_vllm_spec_legacy_image_has_no_off_form(monkeypatch: pytest.MonkeyPatch)
 
 @pytest.mark.parametrize("is_legacy", [True, False])
 def test_vllm_spec_legacy_only_task_flag(monkeypatch: pytest.MonkeyPatch, is_legacy: bool) -> None:
-    generic = {"enforce_eager": is_legacy, "max_model_len": 4096} if not is_legacy else {"max_model_len": 4096}
+    generic = {"enforce_eager": True, "max_model_len": 4096} if is_legacy else {"max_model_len": 4096}
     spec = _build(
         monkeypatch,
         _inventory(GpuVendor.NVIDIA, has_gpu=False),

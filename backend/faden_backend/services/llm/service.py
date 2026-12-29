@@ -46,7 +46,7 @@ from faden_backend.services.llm.hub_repo import is_hub_repo_id
 from faden_backend.services.llm import remote_health
 from faden_backend.services.llm.monitoring import deprovision_for_runtime
 from faden_backend.services.llm.registry import get_adapter
-from faden_backend.services.llm import port_bind, runtime_guard, runtime_network
+from faden_backend.services.llm import port_bind, runtime_guard, runtime_network, store_mount
 from faden_backend.services.llm.provider_keys import seal_provider_key
 from faden_backend.services.llm.scanner import scan_model_directory
 from faden_backend.services.nodes import NodeControlService
@@ -700,7 +700,7 @@ class LLMService:
             provider=provider,
             model=model,
             artifacts=artifacts,
-            model_store_root=settings.model_store_root,
+            model_store_root=await store_mount.store_source(self.docker, settings.model_store_root),
             hf_token=await self._hf_token(runtime_dao.session),
         )
 
@@ -1127,7 +1127,7 @@ class LLMService:
             provider=provider,
             model=model,
             artifacts=artifacts,
-            model_store_root=settings.model_store_root,
+            model_store_root=await store_mount.store_source(self.docker, settings.model_store_root),
             hf_token=await self._hf_token(runtime_dao.session),
         )
 

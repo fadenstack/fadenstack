@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import platform
 import re
 from typing import Any
 
@@ -131,9 +132,14 @@ class VLLMAdapter(ProviderAdapter):
         # Select the correct vLLM image for the GPU vendor.
         # enforce_eager signals an older GPU (CC < 8.0) that needs the
         # V0 legacy image to avoid the FA2 crash in V1 engine.
-        enforce_eager = gc.get("enforce_eager", True)
+        # Off unless set: the console sends it only when "Legacy GPU" is ticked, and its default (on) gave
+        # every NVIDIA runtime made without it the legacy image's flags (float16, eager, XFORMERS).
+        enforce_eager = gc.get("enforce_eager") is True
         if enforce_eager and gpu_vendor == GpuVendor.NVIDIA:
             default_image = _VLLM_LEGACY_IMAGE
+        elif gpu_vendor == GpuVendor.NVIDIA and platform.machine().lower() in {"aarch64", "arm64"}:
+            # The Docker Hub images are x86_64 only; NVIDIA Arm (GB10, Grace) takes the NGC build.
+            default_image = settings.default_vllm_nvidia_arm_image
         else:
             default_image = _VLLM_IMAGES.get(gpu_vendor, settings.default_vllm_image)
         image = pc.get("image", default_image)
@@ -246,8 +252,9 @@ class VLLMAdapter(ProviderAdapter):
         # model_store_root IS the HF cache (standard layout with
         # models--org--model/snapshots/...).  We mount it into the
         # container and set HF_HUB_CACHE so vLLM resolves models there.
+        # It is a bind source as the host's Docker reads it: a host path or a volume's name
+        # (services/llm/store_mount.py). Read-only unless the model's own code may fetch files (below).
         hf_cache_mount = "/data/hf-cache"
-        volumes = [f"{model_store_root}:{hf_cache_mount}"]
 
         # GPU devices
         gpu_devices = gc.get("gpu_devices", "all")
@@ -257,6 +264,9 @@ class VLLMAdapter(ProviderAdapter):
         # (e.g. Jina, Qwen) may need to fetch tokenizer/processor files
         # at startup even when the weights are cached locally.
         trust_remote = bool(engine_args.get("trust-remote-code", False))
+        # The store holds every model on this server: a model's code may change it only when it is let fetch
+        # files at all (ASVS 5.0 V13.2.2).
+        volumes = [f"{model_store_root}:{hf_cache_mount}" + ("" if trust_remote else ":ro")]
 
         env: list[str] = [
             # Point HuggingFace at our mounted cache directory
