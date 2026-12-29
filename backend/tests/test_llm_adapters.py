@@ -14,6 +14,7 @@ No infrastructure (DB/RabbitMQ) is required.
 
 from __future__ import annotations
 
+import re
 import uuid
 from types import SimpleNamespace
 
@@ -191,6 +192,31 @@ def test_vllm_spec_publishes_its_port_on_loopback_only(monkeypatch: pytest.Monke
     # Docker picks the port when none is set; the address stays the loopback one.
     spec = _build(monkeypatch, _inventory(GpuVendor.NVIDIA, has_gpu=False))
     assert spec.ports == {"8000/tcp": [{"HostIp": "127.0.0.1", "HostPort": "0"}]}
+
+
+@pytest.mark.parametrize(
+    ("runtime_name", "expected"),
+    [
+        ("Qwen/Qwen2.5-0.5B-Instruct", "faden-vllm-Qwen-Qwen2.5-0.5B-Instruct"),
+        ("my model: v2", "faden-vllm-my-model--v2"),
+        ("my-runtime_1.5", "faden-vllm-my-runtime_1.5"),  # a name Docker took stays as it was
+    ],
+)
+def test_vllm_spec_container_name_is_one_docker_takes(
+    monkeypatch: pytest.MonkeyPatch, runtime_name: str, expected: str,
+) -> None:
+    """A runtime named after a repo id with its owner got a container name Docker refused (400)."""
+    monkeypatch.setattr(vllm_adapter_module, "detect_gpus", lambda: _inventory(GpuVendor.NVIDIA, has_gpu=False))
+    spec = VLLMAdapter().build_container_spec(
+        runtime=_make_runtime(name=runtime_name),  # type: ignore[arg-type]
+        provider=_make_provider(),  # type: ignore[arg-type]
+        model=_make_model(),  # type: ignore[arg-type]
+        artifacts=[],
+        model_store_root="/host/models",
+        hf_token=None,
+    )
+    assert spec.name == expected  # type: ignore[attr-defined]
+    assert re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", spec.name)  # type: ignore[attr-defined]
 
 
 def test_vllm_spec_vendor_override_to_amd_uses_rocm_image(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 import httpx
@@ -33,6 +34,18 @@ log = logging.getLogger(__name__)
 
 # Nanosecond helpers for Docker healthcheck intervals
 _SECOND_NS = 1_000_000_000
+
+#: Docker takes only ``[a-zA-Z0-9][a-zA-Z0-9_.-]`` in a container name. The console names a runtime after its
+#: model, often a repo id with an owner (``Qwen/Qwen2.5-0.5B-Instruct``), and Docker refused such a container.
+_NOT_IN_A_CONTAINER_NAME = re.compile(r"[^a-zA-Z0-9_.-]")
+
+
+def container_name(runtime_name: str) -> str:
+    """The container's name: ``faden-vllm-`` and the runtime's name, each character Docker refuses as ``-``.
+
+    A name Docker already took stays as it was, so the container of an existing runtime keeps its name.
+    """
+    return "faden-vllm-" + _NOT_IN_A_CONTAINER_NAME.sub("-", runtime_name)
 
 # ── Image selection per GPU vendor ────────────────────────────────────
 # vLLM publishes separate container images for CUDA and ROCm.
@@ -306,7 +319,7 @@ class VLLMAdapter(ProviderAdapter):
 
         return ContainerSpec(
             image=image,
-            name=f"faden-vllm-{runtime.name}",
+            name=container_name(runtime.name),
             cmd=cmd,
             entrypoint=entrypoint,
             env=env or None,
