@@ -47,6 +47,18 @@ def _no_gateway_erase(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     return calls
 
 
+@pytest.fixture(autouse=True)
+def _backend_on_the_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A suite run inside a container is not the backend's container: the model store is the given path.
+
+    services/llm/store_mount.py asks Docker what holds the store in the backend's own container; its own tests
+    name the container they mean.
+    """
+    from faden_backend.services.llm import store_mount  # noqa: PLC0415
+
+    monkeypatch.setattr(store_mount, "own_container_id", lambda: None)
+
+
 class RecordingMailSender:
     """A mail sender that is on and keeps what it was given (core has none; Enterprise registers its mailer)."""
 
