@@ -102,13 +102,13 @@ the Mac's start and with nobody logged in. Its files:
 | What | Where |
 |---|---|
 | The agent | `/Library/Fadenstack/agent/`, and the command `/usr/local/bin/faden-agent` |
-| Its name and icon in **System Settings**, from agent version 0.3.1 | `/Library/Fadenstack/Fadenstack Agent.app` |
+| Its name and icon in **System Settings**, from agent version 0.3.3 | `/Library/Fadenstack/Fadenstack Agent.app` |
 | Settings | `/Library/Fadenstack/agent.env` |
 | Its identity and state, readable only by the agent | `/var/db/fadenstack/agent/` |
 | Log, rotated by the system | `/var/log/fadenstack/agent.log` |
 
 **System Settings** > **General** > **Login Items & Extensions** lists the agent and its packet-filter check among the
-items that may run in the background: as **Fadenstack Agent** from agent version 0.3.1, under the signer's company name
+items that may run in the background: as **Fadenstack Agent** from agent version 0.3.3, under the signer's company name
 before that. Leave it switched on. If it is off, macOS does not start the agent.
 
 !!! warning "FileVault"
@@ -161,18 +161,19 @@ is then off again, unless something else keeps it on.
 
 Another host, for example a gateway or Prometheus, reaches ports 8100 to 8999 and 9468 only if you add it as a caller.
 That only lets it through the packet filter: ports 8100 to 8999 still require mutual TLS with the server's client
-certificate. Port 9468 serves only aggregate metrics, with no prompt text. From agent version 0.3.1, it asks for this
+certificate. Port 9468 serves only aggregate metrics, with no prompt text. From agent version 0.3.3, it asks for this
 install's token, `FADEN_BACKEND_NATIVE_METRICS_TOKEN` in `~/fadenstack/.env`. The server's Prometheus presents it. A
 Prometheus of your own needs it as the bearer token in `authorization`. To add callers, run
 `sudo faden-agent join <server> --caller HOST` on the Mac, with one `--caller` for each host. Each join replaces the
 list, so give every extra caller each time. A join without `--caller`, or running the install line again, removes all
 extra callers. Stop the deployments first, as the warning above says.
 
-From agent version 0.3.1, the engine has no network port on the Mac itself. It answers on a Unix socket in a folder that
+From agent version 0.3.3, the engine takes requests for the model only on a Unix socket. The socket is in a folder that
 only the agent's account can open. Other accounts on that Mac, containers and web pages cannot use it to reach the
-model. An administrator of the Mac can still become the agent's account and use the model directly. Such requests
-bypass the gateway's sign-in, policies, limits, [AI-marking checks and receipts](../administer/content-marking.md),
-and the request log and **Usage** figures miss them. Make only the people who manage that Mac its administrators.
+model. The engine also opens TCP ports on 127.0.0.1 for PyTorch's internal Gloo groups. They serve no model requests. An
+administrator of the Mac can still become the agent's account and use the model directly. Such requests bypass the
+gateway's sign-in, policies, limits, [AI-marking checks and receipts](../administer/content-marking.md), and the request
+log and **Usage** figures miss them. Make only the people who manage that Mac its administrators.
 
 For a Mac mini as an always-on node (FileVault, power settings, network, model store), see
 [Serve models on a Mac](../administer/serve-on-a-mac.md#a-mac-mini-as-a-dedicated-node).

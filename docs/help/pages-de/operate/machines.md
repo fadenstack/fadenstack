@@ -115,13 +115,13 @@ Systemdienst `com.fadenstack.agent`, ab dem Start des Macs und ohne dass jemand 
 | Was | Wo |
 |---|---|
 | Der Agent | `/Library/Fadenstack/agent/` und der Befehl `/usr/local/bin/faden-agent` |
-| Sein Name und sein Symbol in den **Systemeinstellungen**, ab Agent-Version 0.3.1 | `/Library/Fadenstack/Fadenstack Agent.app` |
+| Sein Name und sein Symbol in den **Systemeinstellungen**, ab Agent-Version 0.3.3 | `/Library/Fadenstack/Fadenstack Agent.app` |
 | Einstellungen | `/Library/Fadenstack/agent.env` |
 | Seine Identität und sein Zustand, nur für den Agent lesbar | `/var/db/fadenstack/agent/` |
 | Protokoll, vom System rotiert | `/var/log/fadenstack/agent.log` |
 
 In den **Systemeinstellungen** unter **Allgemein** > **Anmeldeobjekte & Erweiterungen** stehen der Agent und seine
-Paketfilter-Prüfung bei den Objekten, die im Hintergrund laufen dürfen: ab Agent-Version 0.3.1 als **Fadenstack Agent**,
+Paketfilter-Prüfung bei den Objekten, die im Hintergrund laufen dürfen: ab Agent-Version 0.3.3 als **Fadenstack Agent**,
 davor unter dem Firmennamen des Unterzeichners. Lassen Sie den Eintrag eingeschaltet. Ist er aus, startet macOS den
 Agent nicht.
 
@@ -180,17 +180,18 @@ Paketfilter ist dann wieder aus, sofern ihn nichts anderes eingeschaltet hält.
 Ein anderer Host, etwa ein Gateway oder Prometheus, erreicht die Ports 8100 bis 8999 und 9468 nur, wenn Sie ihn als
 Aufrufer hinzufügen. Damit kommt er nur durch den Paketfilter: Die Ports 8100 bis 8999 verlangen weiterhin gegenseitiges
 TLS mit dem Client-Zertifikat des Servers. Port 9468 liefert nur zusammengefasste Metriken, ohne Prompt-Text. Ab
-Agent-Version 0.3.1 verlangt er das Token dieser Installation, `FADEN_BACKEND_NATIVE_METRICS_TOKEN` in
+Agent-Version 0.3.3 verlangt er das Token dieser Installation, `FADEN_BACKEND_NATIVE_METRICS_TOKEN` in
 `~/fadenstack/.env`. Der Prometheus des Servers legt es vor. Ein eigener Prometheus braucht es als Bearer-Token unter
 `authorization`. Um Aufrufer hinzuzufügen, führen Sie auf dem Mac `sudo faden-agent join <server> --caller HOST` aus, mit einem `--caller`
 pro Host. Jeder Beitritt ersetzt die Liste. Geben Sie also jedes Mal alle zusätzlichen Aufrufer an. Ein Beitritt ohne
 `--caller` oder eine erneut ausgeführte Installationszeile entfernt alle zusätzlichen Aufrufer. Stoppen Sie vorher die
 Bereitstellungen, wie die Warnung oben sagt.
 
-Ab Agent-Version 0.3.1 hat die Engine auf dem Mac selbst keinen Netzwerk-Port. Sie antwortet auf einem Unix-Socket in
-einem Ordner, den nur das Konto des Agenten öffnen kann. Andere Konten auf diesem Mac, Container und Webseiten erreichen
-das Modell darüber nicht. Ein Administrator des Macs kann weiterhin das Konto des Agenten annehmen und das Modell direkt
-nutzen. Solche Anfragen umgehen die Anmeldung am Gateway, seine Richtlinien, Limits,
+Ab Agent-Version 0.3.3 nimmt die Engine Anfragen an das Modell nur über einen Unix-Socket an. Der Socket liegt in einem
+Ordner, den nur das Konto des Agenten öffnen kann. Andere Konten auf diesem Mac, Container und Webseiten erreichen das
+Modell darüber nicht. Die Engine öffnet außerdem TCP-Ports auf 127.0.0.1 für die internen Gloo-Gruppen von PyTorch. Über
+diese Ports laufen keine Anfragen an das Modell. Ein Administrator des Macs kann weiterhin das Konto des Agenten annehmen
+und das Modell direkt nutzen. Solche Anfragen umgehen die Anmeldung am Gateway, seine Richtlinien, Limits,
 [Prüfungen zur KI-Kennzeichnung und Belege](../administer/content-marking.md) und fehlen im Anfrageprotokoll und in den
 Zahlen unter **Nutzung**. Machen Sie nur die Personen zu Administratoren dieses Macs, die ihn verwalten.
 
