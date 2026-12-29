@@ -388,6 +388,23 @@ def test_vllm_default_capabilities_reflects_detection(monkeypatch: pytest.Monkey
     assert caps["gpu_count"] == 1
 
 
+@pytest.mark.parametrize(
+    ("machine", "image"),
+    [
+        ("aarch64", settings.default_vllm_nvidia_arm_image),
+        ("arm64", settings.default_vllm_nvidia_arm_image),
+        ("x86_64", settings.default_vllm_image),
+    ],
+)
+def test_vllm_recommends_the_image_this_server_can_run(
+    monkeypatch: pytest.MonkeyPatch, machine: str, image: str,
+) -> None:
+    """The console starts the recommended image; the Docker Hub one is x86_64 only, so GB10 gets the NGC build."""
+    monkeypatch.setattr(vllm_adapter_module, "detect_gpus", lambda: _inventory(GpuVendor.NVIDIA))
+    monkeypatch.setattr(vllm_adapter_module.platform, "machine", lambda: machine)
+    assert VLLMAdapter().default_capabilities()["recommended_image"] == image
+
+
 # ──────────────────────────────────────────────────────────────────────────────
 # Stub adapters — lock their "not yet implemented" contract
 # ──────────────────────────────────────────────────────────────────────────────
