@@ -63,6 +63,21 @@ _VLLM_IMAGES: dict[GpuVendor, str] = {
 # that uses the V0 engine with XFormers.
 _VLLM_LEGACY_IMAGE = settings.default_vllm_legacy_image
 
+#: The Docker Hub vLLM images are x86_64 only; NVIDIA Arm machines (GB10, Grace) take the NGC build.
+_ARM_MACHINES = frozenset({"aarch64", "arm64"})
+
+
+def on_arm() -> bool:
+    """Whether this server runs on Arm: its own Docker then needs an Arm image."""
+    return platform.machine().lower() in _ARM_MACHINES
+
+
+def recommended_image(vendor: GpuVendor) -> str:
+    """The vLLM image for a model on this server's own Docker with a GPU of *vendor*."""
+    if vendor == GpuVendor.NVIDIA and on_arm():
+        return settings.default_vllm_nvidia_arm_image
+    return _VLLM_IMAGES.get(vendor, settings.default_vllm_image)
+
 
 class VLLMAdapter(ProviderAdapter):
     """Maps generic runtime config to vLLM Docker container args."""
@@ -137,11 +152,8 @@ class VLLMAdapter(ProviderAdapter):
         enforce_eager = gc.get("enforce_eager") is True
         if enforce_eager and gpu_vendor == GpuVendor.NVIDIA:
             default_image = _VLLM_LEGACY_IMAGE
-        elif gpu_vendor == GpuVendor.NVIDIA and platform.machine().lower() in {"aarch64", "arm64"}:
-            # The Docker Hub images are x86_64 only; NVIDIA Arm (GB10, Grace) takes the NGC build.
-            default_image = settings.default_vllm_nvidia_arm_image
         else:
-            default_image = _VLLM_IMAGES.get(gpu_vendor, settings.default_vllm_image)
+            default_image = recommended_image(gpu_vendor)
         image = pc.get("image", default_image)
 
         log.info(
@@ -374,10 +386,7 @@ class VLLMAdapter(ProviderAdapter):
             "gpu_vendor": inventory.primary_vendor.value,
             "gpu_compute_api": inventory.primary_compute_api.value,
             "gpu_count": inventory.device_count,
-            "recommended_image": _VLLM_IMAGES.get(
-                inventory.primary_vendor,
-                settings.default_vllm_image,
-            ),
+            "recommended_image": recommended_image(inventory.primary_vendor),
         }
 
     # ------------------------------------------------------------------

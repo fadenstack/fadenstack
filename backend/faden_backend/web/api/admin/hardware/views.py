@@ -17,6 +17,8 @@ from fastapi import APIRouter, Depends
 from faden_backend.db.models.users import User
 from faden_backend.services.gpu.detector import detect_gpus, redetect_gpus
 from faden_backend.services.gpu.metrics import collect_gpu_metrics
+from faden_backend.services.gpu.types import GpuVendor
+from faden_backend.services.llm.adapters.vllm import on_arm
 from faden_backend.settings import settings
 from faden_backend.web.api.admin.dependencies import require_superuser
 from faden_backend.web.api.admin.hardware.schema import (
@@ -97,6 +99,11 @@ def _load_custom_presets() -> list[dict[str, Any]]:
         return []
 
 
+def _preset_vendor(vendor: GpuVendor) -> str:
+    """The preset key for this server's own GPU: ``nvidia_arm`` on an NVIDIA Arm server, as for a machine."""
+    return "nvidia_arm" if vendor == GpuVendor.NVIDIA and on_arm() else vendor.value
+
+
 def _build_presets(primary_vendor: str) -> list[VllmImagePresetDTO]:
     """Merge built-in and custom presets, mark the recommended one."""
     all_raw = _BUILTIN_PRESETS + _load_custom_presets()
@@ -169,8 +176,10 @@ async def hardware_info(
         vram_total_bytes=metrics.vram_total_bytes,
     )
 
-    recommended_image = _VLLM_IMAGES.get(inventory.primary_vendor.value)
-    presets = _build_presets(inventory.primary_vendor.value)
+    # The Docker Hub image is x86_64 only: an NVIDIA Arm server (GB10) is offered the NGC build first.
+    preset_vendor = _preset_vendor(inventory.primary_vendor)
+    recommended_image = _VLLM_IMAGES.get(preset_vendor)
+    presets = _build_presets(preset_vendor)
 
     logger.info(
         "Hardware probe: vendor=%s GPUs=%d VRAM=%s recommended=%s presets=%d",
