@@ -64,11 +64,18 @@ def attach():
     out["attached"] = True
     return ray
 
-def marker(ray):
+def marker(ray, pid):
+    # What process *pid* recorded on loading the patch: under its own key
+    # (serve_drain_patch.marker_key), else under the one key a patch from
+    # before that used -- there only if no later process overwrote it.
     try:
-        raw = ray._private.worker.global_worker.gcs_client.internal_kv_get(
-            __KV_KEY__, __KV_NAMESPACE__)
-        return json.loads(raw) if raw else None
+        gcs = ray._private.worker.global_worker.gcs_client
+        for key in (__KV_KEY__ + b":" + str(pid).encode(), __KV_KEY__):
+            raw = gcs.internal_kv_get(key, __KV_NAMESPACE__)
+            found = json.loads(raw) if raw else None
+            if found and found.get("pid") == pid:
+                return found
+        return None
     except Exception:
         return None
 
@@ -93,8 +100,8 @@ def patch_active(ray):
     if handle is None:
         return None
     pid = controller_pid(ray, handle)
-    m = marker(ray)
-    return bool(m and pid and m.get("pid") == pid and int(m.get("version") or 0) >= __VERSION__)
+    m = marker(ray, pid) if pid else None
+    return bool(m and int(m.get("version") or 0) >= __VERSION__)
 '''
 
 

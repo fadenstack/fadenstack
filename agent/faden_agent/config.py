@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import logging
 import os
 import socket
@@ -10,6 +11,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from faden_agent.identity import configured_or_default
 
 log = logging.getLogger(__name__)
 
@@ -27,12 +30,14 @@ def _default_state_path() -> str:
 
 
 def _default_model_store_root() -> str:
-    """Default model store: the standard HuggingFace hub cache location.
+    """The model store of an install whose settings name none.
 
     ``%LOCALAPPDATA%\\huggingface`` on Windows when available,
-    ``~/.cache/huggingface`` elsewhere — the same spot ``huggingface_hub``
-    uses, so a plain user install owns its model store without root.
-    Override with ``FADEN_NODE_AGENT_MODEL_STORE``.
+    ``~/.cache/huggingface`` elsewhere. On Linux only installs from before
+    the agent had a folder of its own rely on it: a new one gets
+    ``FADEN_NODE_AGENT_MODEL_STORE`` written into its settings
+    (``model_store.for_new_install``), so changing this would leave the
+    models of the others behind.
     """
     if sys.platform == "win32":
         local = os.environ.get("LOCALAPPDATA")
@@ -197,13 +202,24 @@ class AgentConfig:
     #: acknowledged is not one it reads, however healthy the socket looks.
     hello_ack_timeout_sec: float = 30.0
 
+    @property
+    def loopback_only(self) -> bool:
+        """The server reaches this machine on loopback, so it is on this machine: nothing need listen elsewhere."""
+        if self.advertise_host.strip().lower() == "localhost":
+            return True
+        try:
+            return ipaddress.ip_address(self.advertise_host.strip().strip("[]")).is_loopback
+        except ValueError:
+            return False
+
     @classmethod
     def from_env(cls) -> AgentConfig:
         """Load config using FADEN_NODE_AGENT_* environment vars."""
-        hostname = socket.gethostname()
+        # Neither defaults to the host name, which often carries a person's name (identity.py).
+        agent_id = configured_or_default(os.getenv("FADEN_NODE_AGENT_AGENT_ID"))
         backend_url = os.getenv("FADEN_NODE_AGENT_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
         routable_ip = _detect_routable_ip(backend_url)
-        host = os.getenv("FADEN_NODE_AGENT_HOST", routable_ip or hostname)
+        host = os.getenv("FADEN_NODE_AGENT_HOST", routable_ip or agent_id)
         # advertise_host is the address the backend uses to reach workload
         # containers on this node.  It MUST be a routable IP, not an alias
         # like "workstation".  Default to the auto-detected IP even when
@@ -216,7 +232,7 @@ class AgentConfig:
             advertise_scheme = "http"
         instance = cls(
             backend_url=os.getenv("FADEN_NODE_AGENT_BACKEND_URL", "http://127.0.0.1:8000").rstrip("/"),
-            agent_id=os.getenv("FADEN_NODE_AGENT_AGENT_ID", hostname),
+            agent_id=agent_id,
             host=host,
             advertise_host=advertise_host,
             advertise_scheme=advertise_scheme,

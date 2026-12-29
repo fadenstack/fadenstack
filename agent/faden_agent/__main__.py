@@ -12,20 +12,21 @@ import platform
 import re
 import shutil
 import signal
-import socket
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 from collections.abc import Sequence
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath
 from typing import Any
 
 import psutil
 
 from faden_agent import __version__
-from faden_agent.config import AgentConfig, _default_state_path
-from faden_agent import darwin_pf, darwin_service, server_trust
+from faden_agent.config import AgentConfig, _default_model_store_root, _default_state_path, _detect_routable_ip
+from faden_agent.identity import default_agent_id
+from faden_agent import darwin_pf, darwin_service, model_store, server_trust, system_updater
 from faden_agent.service import NodeAgentService
 from faden_agent.single_instance import AlreadyRunningError, SingleInstanceLock
 
@@ -255,6 +256,11 @@ def _load_env_file() -> dict[str, str]:
     return merged
 
 
+def _routable_ip(backend_url: str | None) -> str | None:
+    """The address the route toward *backend_url* leaves from, or ``None`` (config._detect_routable_ip)."""
+    return _detect_routable_ip(backend_url) if backend_url else None
+
+
 def _effective_env() -> dict[str, str]:
     """The configuration as the agent will actually see it.
 
@@ -386,17 +392,15 @@ def _show_config() -> dict[str, str]:
     if not found_any:
         _warn(f"No config file found (checked {', '.join(str(p) for p in config_paths)})")
 
-    import socket
-    hostname = socket.gethostname()
-
+    # Neither defaults to the host name, which often carries a person's name (identity.py).
     fields = [
         ("BACKEND_URL", "http://127.0.0.1:8000"),
-        ("AGENT_ID", hostname),
-        ("HOST", hostname),
+        ("AGENT_ID", default_agent_id()),
+        ("HOST", "the address toward the backend"),
         ("ADVERTISE_HOST", ""),
         ("ADVERTISE_SCHEME", "http"),
         ("ENROLLMENT_TOKEN", ""),
-        ("MODEL_STORE", "/srv/faden/models"),
+        ("MODEL_STORE", _default_model_store_root()),
         ("LOKI_URL", ""),
         ("LOG_LEVEL", "INFO"),
         ("VERIFY_TLS", "true"),
@@ -633,13 +637,11 @@ def cmd_configure() -> None:
 
     _section("Identity")
 
-    import socket
-    hostname = socket.gethostname()
-
-    agent_id = _prompt("Agent ID", default=_cur("AGENT_ID") or hostname)
+    # Not the host name by default: it often carries a person's name (identity.py).
+    agent_id = _prompt("Agent ID", default=_cur("AGENT_ID") or default_agent_id())
     env[f"{_ENV_PREFIX}AGENT_ID"] = agent_id
 
-    host = _prompt("Host identifier", default=_cur("HOST") or hostname)
+    host = _prompt("Host identifier", default=_cur("HOST") or _routable_ip(_cur("BACKEND_URL")) or agent_id)
     env[f"{_ENV_PREFIX}HOST"] = host
 
     advertise_host = _prompt(
@@ -776,6 +778,47 @@ def _load_env_into_process() -> None:
 
 
 # ── Linux / systemd helpers ──────────────────────────────────────
+
+
+def _settle_model_store() -> Path | None:
+    """Give a new Linux install a model store of its own, in this process's settings.
+
+    Returns the folder when it was chosen just now, for the caller to keep; None when the settings name one already,
+    the machine keeps its old place (``model_store.for_new_install``), or this is not Linux.
+    """
+    key = f"{_ENV_PREFIX}MODEL_STORE"
+    if _IS_WINDOWS or _IS_DARWIN or os.environ.get(key, "").strip():
+        return None
+    import pwd  # noqa: PLC0415
+
+    user, _, home = _resolve_service_user()
+    # Through sudo this process is root and the service is not: its state is in its user's home.
+    states = [Path(os.environ.get(f"{_ENV_PREFIX}STATE_PATH") or _default_state_path())]
+    states.append(Path(home) / ".local" / "share" / SERVICE_NAME / "state.json")
+    chosen = model_store.for_new_install(Path(home), pwd.getpwnam(user).pw_uid, states)
+    if chosen is not None:
+        os.environ[key] = str(chosen)
+    return chosen
+
+
+def _keep_model_store(store: Path) -> None:
+    """Add the store to the settings file, for an agent that ``run`` started without ``join`` or ``start``.
+
+    One line is added and the rest left as it is. When it cannot be written, this run goes back to the old default:
+    the next start would find a machine that has joined and look for its models there.
+    """
+    path = _env_file_path()
+    key = f"{_ENV_PREFIX}MODEL_STORE"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600), "a", encoding="utf-8") as handle:
+            handle.write(("\n" if text and not text.endswith("\n") else "") + f"{key}={store}\n")
+    except OSError as exc:
+        os.environ.pop(key, None)
+        logging.getLogger(__name__).warning(
+            "Cannot write %s (%s); keeping models in %s", path, exc, _default_model_store_root()
+        )
 
 
 def _require_linux() -> None:
@@ -987,7 +1030,11 @@ def _win_remove_autostart() -> None:
 
 
 _SUDOERS_FILE = Path("/etc/sudoers.d/faden-agent")
-_SUDOERS_CMDS = ["apt", "fwupdmgr"]
+# sudo skips files in sudoers.d whose name holds a dot, so a new rule waits
+# here until it has been read back and checked.
+_SUDOERS_STAGED = Path("/etc/sudoers.d/faden-agent.new")
+# What `init` wrote before 0.7.5: apt and fwupdmgr with any arguments.
+_WIDE_RULE = re.compile(r"(\S+) ALL=\(ALL\) NOPASSWD: (/[^,\s]+(?:, /[^,\s]+)?)\n?")
 
 
 def _emit(text: str) -> None:
@@ -1063,8 +1110,140 @@ def cmd_license(third_party: bool = False) -> None:
     _emit("(The full text was not bundled with this build.)")
 
 
+def _is_wide_rule(text: str, svc_user: str) -> bool:
+    """Whether *text* is exactly the rule an earlier `init` wrote for *svc_user*."""
+    match = _WIDE_RULE.fullmatch(text)
+    if not match or match.group(1) != svc_user:
+        return False
+    return all(Path(p).name in ("apt", "fwupdmgr") for p in match.group(2).split(", "))
+
+
+def _exists_as_root(sudo: list[str], path: PurePath) -> bool:
+    """Whether *path* exists, asked with root's rights."""
+    return subprocess.run([*sudo, "test", "-e", str(path)], capture_output=True, check=False).returncode == 0
+
+
+def _read_as_root(sudo: list[str], path: PurePath) -> str | None:
+    """The text of *path* read with root's rights: None if it does not exist, "" if unreadable."""
+    if not _exists_as_root(sudo, path):
+        return None
+    out = subprocess.run([*sudo, "cat", "--", str(path)], capture_output=True, text=True, check=False)
+    return out.stdout if out.returncode == 0 else ""
+
+
+def _put_as_root(sudo: list[str], path: PurePath, text: str, mode: str, check: list[str] | None = None) -> bool:
+    """Put *text* at *path*, root's with *mode*, once root's own copy reads back unchanged and passes *check*.
+
+    The copy waits beside *path* under a name with ".new" appended (sudo skips it in sudoers.d).
+    """
+    staged_path = path.with_name(path.name + ".new")
+    staged = str(staged_path)
+    with tempfile.NamedTemporaryFile("w", delete=False, suffix=".faden") as sf:
+        sf.write(text)
+        tmp = sf.name
+    try:
+        done = (
+            _run_cmd([*sudo, "install", "-m", mode, tmp, staged]) == 0
+            and _read_as_root(sudo, staged_path) == text
+            and (check is None or _run_cmd([*sudo, *check, staged], quiet=True) == 0)
+            and _run_cmd([*sudo, "mv", "-f", staged, str(path)]) == 0
+        )
+    finally:
+        os.unlink(tmp)
+    if not done:
+        _run_cmd([*sudo, "rm", "-f", staged], check=False, quiet=True)
+    return done
+
+
+def _write_sudoers(sudo: list[str], visudo: str, rule: str) -> bool:
+    """Put *rule* in place once root's own copy reads back unchanged and passes visudo."""
+    return _put_as_root(sudo, _SUDOERS_FILE, rule, "0440", check=[visudo, "-c", "-f"])
+
+
+def _install_update_programs(sudo: list[str]) -> bool:
+    """Write the programs system updates run apt-get through, in system_updater.WRAPPER_DIR.
+
+    Root's files with mode 0755, in folders only root may change: the sudo rule lets the agent's
+    user run each as root, without arguments (ASVS 5.0 V13.2.2). Each is put in place once root's
+    own copy reads back as written. Nothing to do on a host without apt-get.
+    """
+    texts = {name: system_updater.wrapper_text(name) for name in system_updater.APT_ACTIONS}
+    if None in texts.values():
+        return True
+    folder = PurePosixPath(system_updater.WRAPPER_DIR)
+    missing: list[PurePosixPath] = []
+    level = folder
+    while level != level.parent and not _exists_as_root(sudo, level):
+        missing.append(level)
+        level = level.parent
+    if not system_updater.root_only(str(level)):
+        print(
+            f"  ERROR: {level}, or a folder above it, may be changed by others than root, so system "
+            f"updates cannot keep their programs in {folder}.",
+            file=sys.stderr,
+        )
+        return False
+    for part in reversed(missing):
+        if _run_cmd([*sudo, "install", "-d", "-m", "0755", str(part)]) != 0:
+            print(f"  ERROR: Failed to create {part}", file=sys.stderr)
+            return False
+    for name, text in texts.items():
+        path = folder / name
+        if _read_as_root(sudo, path) == text and system_updater.wrapper(name) is not None:
+            continue
+        if not (_put_as_root(sudo, path, str(text), "0755") and system_updater.wrapper(name) is not None):
+            print(f"  ERROR: Failed to write {path}", file=sys.stderr)
+            return False
+        print(f"  Wrote {path}")
+    return True
+
+
+def _install_sudoers_rule(sudo: list[str], svc_user: str) -> bool:
+    """Let *svc_user* run the updater's command lines as root, and nothing else.
+
+    The programs that run apt-get, which the rule names, are written first
+    (``_install_update_programs``). An existing file is replaced only when it holds exactly the wider rule an
+    earlier `init` wrote for the same user. Anything else in it was written by
+    somebody else, so it stays as it is, and the answer is False: the file may
+    still allow more than system updates need.
+    """
+    if svc_user == "root":
+        print("  The agent runs as root, so it needs no sudoers rule.")
+        return True
+    visudo = system_updater.system_tool("visudo")
+    if visudo is None:
+        print("  sudo is not installed here, so there is no sudoers rule to write.")
+        return True
+    # The rule names these programs, so they are in place first.
+    if not _install_update_programs(sudo):
+        return False
+    rule = system_updater.sudo_rule(svc_user)
+    if rule is None:
+        print("  No package or firmware tool found on this system — skipping sudoers.")
+        return True
+
+    current = _read_as_root(sudo, _SUDOERS_FILE)
+    if current == rule:
+        print(f"  {_SUDOERS_FILE} is up to date.")
+        return True
+    if current is not None and not _is_wide_rule(current, svc_user):
+        print(f"  {_SUDOERS_FILE} holds entries this agent did not write; it is left as it is.", file=sys.stderr)
+        print("  System updates need only this rule:", file=sys.stderr)
+        for line in rule.strip().splitlines():
+            print(f"    {line}", file=sys.stderr)
+        return False
+    if not _write_sudoers(sudo, visudo, rule):
+        print(f"  ERROR: Failed to install {_SUDOERS_FILE}", file=sys.stderr)
+        return False
+    print(f"  {'Replaced the wider rule in' if current else 'Installed'} {_SUDOERS_FILE}")
+    print(f"    {svc_user} may run these as root without a password:")
+    for entry in rule.split("NOPASSWD: ", 1)[1].strip().split(", "):
+        print(f"      {entry}")
+    return True
+
+
 def cmd_init() -> None:
-    """One-time host initialisation: sudoers, directories, etc."""
+    """One-time host initialisation: the sudoers rule for system updates."""
     if _IS_WINDOWS:
         print("init is not required on Windows.")
         return
@@ -1072,28 +1251,8 @@ def cmd_init() -> None:
     _require_linux()
     sudo = _sudo_prefix()
     svc_user, _, _ = _resolve_service_user()
-
-    # ── sudoers for passwordless apt / fwupdmgr ──
-    # Resolve absolute paths (required by sudoers for security).
-    resolved = [shutil.which(c) for c in _SUDOERS_CMDS]
-    cmds = ", ".join(p for p in resolved if p)
-    if not cmds:
-        print("  No privileged commands found on this system — skipping sudoers.")
-    elif _SUDOERS_FILE.exists():
-        print(f"  {_SUDOERS_FILE} already exists — skipping.")
-    else:
-        sudoers_line = f"{svc_user} ALL=(ALL) NOPASSWD: {cmds}\n"
-        with tempfile.NamedTemporaryFile("w", delete=False, suffix=".sudoers") as sf:
-            sf.write(sudoers_line)
-            tmp = sf.name
-        try:
-            if _run_cmd([*sudo, "install", "-m", "0440", tmp, str(_SUDOERS_FILE)]) == 0:
-                print(f"  Installed {_SUDOERS_FILE}")
-                print(f"    {svc_user} NOPASSWD: {cmds}")
-            else:
-                print(f"  ERROR: Failed to install {_SUDOERS_FILE}", file=sys.stderr)
-        finally:
-            os.unlink(tmp)
+    if not _install_sudoers_rule(sudo, svc_user):
+        sys.exit(1)
 
     print("\n  Host initialisation complete.")
 
@@ -1287,6 +1446,10 @@ def cmd_join(
     if _IS_DARWIN and os.environ.get(_DARWIN_JOIN_CHILD) == "1":
         sys.exit(_darwin_join_child())
     _banner()
+    if not _IS_DARWIN:
+        # Before anything changes here. Refused only in start, after the old
+        # agent was stopped and the join approved, the agent stayed down.
+        _service_binary_or_exit(quiet=True)
     # On a Mac: the account and its directories before anything is filed. The
     # join itself then runs as that account (_darwin_join), so the pending
     # request and the credential are the service's own files from the start.
@@ -1303,9 +1466,13 @@ def cmd_join(
         # "192.0.2.220:8000" is what a person types; accept it.
         backend = f"http://{backend}"
 
-    hostname = socket.gethostname()
-    agent_id = merged.get(f"{_ENV_PREFIX}AGENT_ID") or hostname
-    host = merged.get(f"{_ENV_PREFIX}ADVERTISE_HOST") or merged.get(f"{_ENV_PREFIX}HOST") or hostname
+    # Neither defaults to the host name, which often carries a person's name (identity.py): the
+    # name comes from the machine's id, the address is the one the route to the backend leaves from.
+    agent_id = merged.get(f"{_ENV_PREFIX}AGENT_ID") or default_agent_id()
+    host = (
+        merged.get(f"{_ENV_PREFIX}ADVERTISE_HOST") or merged.get(f"{_ENV_PREFIX}HOST")
+        or _routable_ip(backend) or agent_id
+    )
 
     _section("This machine")
     _kv("Name", agent_id)
@@ -1329,6 +1496,8 @@ def cmd_join(
     if identity is not None:
         _darwin_join(identity, user, backend, agent_id, host)
         return
+    # Before the join writes the state file, which is what tells an existing install from a new one.
+    own_store = _settle_model_store()
     config = AgentConfig.from_env()
 
     # Already a member? Then this is an upgrade, not a join. Running the same
@@ -1360,6 +1529,8 @@ def cmd_join(
     env[f"{_ENV_PREFIX}BACKEND_URL"] = backend
     env[f"{_ENV_PREFIX}AGENT_ID"] = agent_id
     env[f"{_ENV_PREFIX}HOST"] = host
+    if own_store is not None:
+        env[f"{_ENV_PREFIX}MODEL_STORE"] = str(own_store)
     # An enrollment token left over from a previous attempt is now misleading.
     env.pop(f"{_ENV_PREFIX}ENROLLMENT_TOKEN", None)
     _save_env_file(env)
@@ -1420,19 +1591,14 @@ def cmd_start(user: bool | None = None, ca_file: str | None = None) -> None:
     if ca_file:
         _install_ca_file(ca_file)
     _load_env_into_process()
+    _settle_model_store()  # an install with a token comes here first, one that joined has it already
     env_lines = _collect_env_lines()
 
     if not any(line.startswith(f"{_ENV_PREFIX}BACKEND_URL=") for line in env_lines):
         _err("BACKEND_URL is not set. Run 'faden-agent configure' first.")
         sys.exit(1)
 
-    agent_bin = _agent_binary()
-    if not agent_bin:
-        print(
-            "ERROR: cannot work out where faden-agent is installed.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
+    agent_bin = _service_binary_or_exit()
 
     if _IS_WINDOWS:
         _cmd_start_windows(agent_bin, env_lines)
@@ -1704,7 +1870,7 @@ def _cmd_start_darwin(user: bool | None, ca_file: str | None) -> None:
     try:
         darwin_service.activate(
             darwin_service.Runner(), layout, identity, source, _AGENT_VERSION, say=print,
-            packet_filter=_darwin_pf_settings(env),
+            packet_filter=_darwin_pf_settings(env), app=darwin_service.bundled_app(),
         )
     except darwin_service.DarwinServiceError as exc:
         _err(str(exc))
@@ -1779,6 +1945,28 @@ def _print_firewall_advice(layout: darwin_service.Layout) -> None:
         print(f"  {line}" if not line.startswith("  ") else f" {line}")
     for line in mac_status.firewall_advice(status.get("firewall") or {}, binary):
         print(f"  {line}" if not line.startswith("  ") else f" {line}")
+
+
+def cmd_report() -> None:
+    """macOS: print what to attach to a problem report. Sends nothing and writes no file."""
+    if not _IS_DARWIN:
+        _err("report is for macOS. On Linux: faden-agent status, and journalctl -u faden-agent.")
+        sys.exit(2)
+    _require_darwin_root()  # the log and the records are the service account's
+    from faden_agent import report  # noqa: PLC0415
+
+    layout, runner = darwin_service.Layout(), darwin_service.Runner()
+    env = {k: v for k, v in _load_env_file().items() if k.startswith(_ENV_PREFIX)}
+    status = [_packet_filter_line()]
+    job = darwin_service.job_state(runner)
+    if job.pid:
+        from faden_agent.power import IdleSleepGuard  # noqa: PLC0415
+
+        status.append(_sleep_line(*IdleSleepGuard.find_holder(job.pid)))
+    print(report.make(
+        version=_AGENT_VERSION, layout=layout, runner=runner, env=env, status=status,
+        store=Path(env.get(f"{_ENV_PREFIX}MODEL_STORE") or layout.models),
+    ), end="")
 
 
 def cmd_uninstall() -> None:
@@ -1918,15 +2106,39 @@ def _cmd_start_linux_user(agent_bin: str, env_lines: list[str]) -> None:
         )
 
 
-def _agent_binary() -> str | None:
-    """Where this agent is installed, for the service unit to point at.
+def _same_file(a: str, b: str) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
 
-    ``shutil.which`` alone finds it only when its directory is on PATH, which
-    a virtualenv install is not unless the venv is activated -- and a service
-    unit does not activate anything. But the process running this code *is*
-    the agent, so its own path is the answer whenever ``which`` has none.
+
+def _agent_binary(*, quiet: bool = False) -> str | None:
+    """Which file the service is to start: the agent running this code.
+
+    A built agent names the file this process runs from. An update installs
+    the new build and runs it to set up the service, so the service starts
+    that build. The PATH entry is kept only when it is this same file, so a
+    link such as /usr/local/bin/faden-agent stays the unit's path. Looked up
+    on PATH first, an older copy there won (sudo's PATH has /usr/local/bin and
+    no ~/.local/bin): the unit kept starting the old build, and the agent
+    stayed down once that copy was removed.
+
+    A source or package install still asks PATH first. ``shutil.which`` alone
+    finds it only when its directory is on PATH, which a virtualenv install is
+    not unless the venv is activated -- and a service unit does not activate
+    anything. But the process running this code *is* the agent, so its own
+    path is the answer whenever ``which`` has none.
     """
     found = shutil.which("faden-agent")
+    if getattr(sys, "frozen", False):
+        running = os.path.abspath(sys.executable)
+        if found and _same_file(found, running):
+            return os.path.abspath(found)
+        if found and not quiet:
+            print(f"  NOTE: faden-agent on PATH is another file: {found}")
+            print(f"  The service runs {running}. Remove the other copy if it is an old one.")
+        return running
     if found:
         return found
     launched = Path(sys.argv[0]).resolve()
@@ -1937,17 +2149,66 @@ def _agent_binary() -> str | None:
     return str(sibling) if sibling.is_file() else None
 
 
+#: What systemd reads as syntax in ExecStart: word breaks, quotes, escapes, specifiers, variables.
+_UNIT_SYNTAX = frozenset(" \t\"'\\%$;")
+
+
+def _service_binary_problem(agent_bin: str) -> str | None:
+    """Why the service must not start *agent_bin*, or None when it may.
+
+    The unit names the file, so it needs the full path, and a path systemd
+    would split or expand starts something else. A file in a folder every
+    account may write to (/tmp, /var/tmp) can be replaced by theirs once it is
+    gone, and the service would then start their program as the agent's
+    account. The real file's folders are checked first, then the given path's.
+    """
+    if _IS_WINDOWS:
+        return None
+    install_hint = "Install the agent first, for example to /usr/local/bin/faden-agent, and start it from there."
+    if not os.path.isabs(agent_bin) or any(ch in _UNIT_SYNTAX or not ch.isprintable() for ch in agent_bin):
+        return f"faden-agent runs from {agent_bin!r}. A service unit cannot name that path as it is. {install_hint}"
+    path = Path(agent_bin)
+    for chain in (path.resolve(), path):
+        for part in (chain, *chain.parents):
+            try:
+                mode = part.stat().st_mode
+            except OSError:
+                continue
+            if mode & stat.S_IWOTH:
+                return (
+                    f"faden-agent runs from {agent_bin}, and every account may write to {part}. "
+                    f"The service could start their program in its place. {install_hint}"
+                )
+    return None
+
+
+def _service_binary_or_exit(*, quiet: bool = False) -> str:
+    """The file the service is to start; exits with the reason when there is none it may start."""
+    agent_bin = _agent_binary(quiet=quiet)
+    if not agent_bin:
+        print(
+            "ERROR: cannot work out where faden-agent is installed.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    problem = _service_binary_problem(agent_bin)
+    if problem:
+        print(f"ERROR: {problem}", file=sys.stderr)
+        sys.exit(1)
+    return agent_bin
+
+
 def _cmd_start_linux(agent_bin: str, env_lines: list[str]) -> None:
     _require_linux()
     sudo = _sudo_prefix()
 
-    svc_user, svc_group, _ = _resolve_service_user()
+    svc_user, svc_group, home_dir = _resolve_service_user()
     service_content = _build_service_content(agent_bin)
     env_content = "\n".join(env_lines) + "\n"
 
-    # Resolve model_store to ensure state/model dirs exist with correct ownership
+    # Resolve the model store to ensure state/model dirs exist with correct ownership
     merged = _effective_env()
-    model_store = merged.get(f"{_ENV_PREFIX}MODEL_STORE", "/srv/faden/models")
+    model_dir = merged.get(f"{_ENV_PREFIX}MODEL_STORE", "/srv/faden/models")
     state_dir = "/var/lib/faden-agent"
 
     tmp_svc = tmp_env = None
@@ -1967,8 +2228,11 @@ def _cmd_start_linux(agent_bin: str, env_lines: list[str]) -> None:
         # Ensure state and model dirs exist with correct ownership
         _run_cmd([*sudo, "mkdir", "-p", state_dir], check=False, quiet=True)
         _run_cmd([*sudo, "chown", f"{svc_user}:{svc_group}", state_dir], check=False, quiet=True)
-        _run_cmd([*sudo, "mkdir", "-p", model_store], check=False, quiet=True)
-        _run_cmd([*sudo, "chown", f"{svc_user}:{svc_group}", model_store], check=False, quiet=True)
+        # Not the agent's own folder: the agent makes that itself. Made by root, the folders above it in the
+        # user's home (~/.cache) would be root's, and closed to every other tool.
+        if Path(model_dir) != model_store.own_store(Path(home_dir)):
+            _run_cmd([*sudo, "mkdir", "-p", model_dir], check=False, quiet=True)
+            _run_cmd([*sudo, "chown", f"{svc_user}:{svc_group}", model_dir], check=False, quiet=True)
 
         # Ensure the service user is in the docker group
         _run_cmd([*sudo, "usermod", "-aG", "docker", svc_user], check=False, quiet=True)
@@ -2223,6 +2487,9 @@ def cmd_run() -> None:
     """Run the agent in the foreground (load env file first)."""
     note = darwin_service.raise_open_file_limit() if _IS_DARWIN else None
     _load_env_into_process()
+    own_store = _settle_model_store()
+    if own_store is not None:
+        _keep_model_store(own_store)
     asyncio.run(_run(note, _clear_old_unpack_folders()))
 
 
@@ -2230,7 +2497,7 @@ def cmd_scan() -> None:
     """Scan and display models in the configured model store."""
     _banner()
     merged = _effective_env()
-    store = merged.get(f"{_ENV_PREFIX}MODEL_STORE", "/srv/faden/models")
+    store = merged.get(f"{_ENV_PREFIX}MODEL_STORE") or _default_model_store_root()
     store_path = Path(store)
 
     _section(f"Model Cache: {store}")
@@ -2375,6 +2642,7 @@ def main() -> None:
     )
     sub.add_parser("stop", help="Stop and remove the background service")
     sub.add_parser("status", help="Show background service status")
+    sub.add_parser("report", help="macOS: print what to attach to a problem report (sends nothing)")
     sub.add_parser(
         "uninstall",
         help="macOS: remove the service, its account, state and logs",
@@ -2411,6 +2679,8 @@ def main() -> None:
         cmd_stop()
     elif args.command == "status":
         cmd_status()
+    elif args.command == "report":
+        cmd_report()
     elif args.command == "uninstall":
         cmd_uninstall()
     elif args.command == "license":

@@ -473,44 +473,50 @@ async def test_leave_cluster_stops_ray(ray_manager: RayManager, fake_runtime: Ma
 # ---------------------------------------------------------------------------
 
 
-def test_run_app_places_proxy_before_non_blocking_deploy(monkeypatch: pytest.MonkeyPatch) -> None:
-    """F13: the proxy bind/placement must be set before Serve first starts
-    (Ray's default 127.0.0.1 is unreachable off-node); the deploy itself must
-    not wait for the model to load (F11) and must mount the app at /<name>."""
-    import sys
-    import types
+@pytest.mark.asyncio()
+async def test_a_model_is_served_only_from_the_runtime_container(
+    ray_manager: RayManager, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without ``runtime_bundle`` the deploy is refused: the agent builds no LLM app on host Ray.
 
+    Ray's LLM stack is not among the agent's dependencies (no ``llm`` extra);
+    the runtime container's image carries it.
+    """
+    import sys
+
+    from faden_agent.ray import errors
     from faden_agent.ray.serve import RayServeManager
 
-    fake_llm = types.ModuleType("ray.serve.llm")
-    fake_llm.build_openai_app = lambda args: ("app", args)  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "ray.serve.llm", fake_llm)
+    imported: list[str] = []
+    real_import = __import__
 
-    calls: list[tuple[str, Any]] = []
-    serve = MagicMock()
-    serve.start.side_effect = lambda **kw: calls.append(("start", kw))
-    serve.run_many.side_effect = lambda targets, **kw: calls.append(("run_many", (targets, kw)))
-    serve.RunTarget = lambda **kw: kw
-    manager = RayServeManager(core=MagicMock())
-    monkeypatch.setattr(manager, "_serve_module", lambda: serve)
+    def watch(name: str, *args: Any, **kwargs: Any) -> Any:
+        if name.startswith("ray.serve.llm"):
+            imported.append(name)
+        return real_import(name, *args, **kwargs)
 
-    result = manager.run_app(
-        "faden-x",
-        {"llm_configs": []},
-        proxy_location="HeadOnly",
-        http_options={"host": "10.0.0.1", "port": 8000},
-    )
+    monkeypatch.setattr("builtins.__import__", watch)
+    monkeypatch.delitem(sys.modules, "ray.serve.llm", raising=False)
 
-    assert calls[0] == (
-        "start",
-        {"proxy_location": "HeadOnly", "http_options": {"host": "10.0.0.1", "port": 8000}},
-    )
-    targets, kwargs = calls[1][1]
-    assert calls[1][0] == "run_many"
-    assert targets[0]["name"] == "faden-x"
-    assert targets[0]["route_prefix"] == "/faden-x"
-    assert kwargs == {"wait_for_applications_running": False}
-    assert result == {"app": "faden-x", "deployed": True}
+    with pytest.raises(errors.RayServeError, match="runtime container"):
+        await ray_manager.run_serve_app({
+            "app_name": "faden-x",
+            "llm_serving_args": {"llm_configs": []},
+            "proxy_location": "HeadOnly",
+            "http_options": {"host": "10.0.0.1", "port": 8000},
+        })
+    assert imported == []
+    assert not hasattr(RayServeManager, "run_app")
+
+
+def test_the_agent_offers_no_extra_for_rays_llm_stack() -> None:
+    import tomllib
+
+    pyproject = tomllib.loads((Path(__file__).resolve().parents[1] / "pyproject.toml").read_text(encoding="utf-8"))
+    extras = pyproject["project"]["optional-dependencies"]
+    assert "llm" not in extras
+    assert not any("llm" in requirement for requirements in extras.values() for requirement in requirements)
+    assert "ray-host" in extras
 
 
 @pytest.mark.asyncio()

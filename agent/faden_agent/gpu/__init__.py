@@ -39,6 +39,10 @@ class GpuSnapshot:
     total_vram_bytes: int = 0
     used_vram_bytes: int = 0
     free_vram_bytes: int = 0
+    #: The accelerator shares system memory (no memory of its own). Not part of
+    #: ``to_dict``: the inventory keeps its shape; the agent reads it itself
+    #: (``page_cache.py``).
+    unified_memory: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize to the dict format expected by collectors/inventory."""

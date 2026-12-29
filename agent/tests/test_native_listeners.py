@@ -52,7 +52,7 @@ class FakeProcess:
 @pytest.mark.parametrize("address", ["127.0.0.1", "127.8.9.10", "::1", "::ffff:127.0.0.1", "::ffff:127.9.9.9"])
 def test_loopback_addresses_are_allowed_in_every_form(address: str) -> None:
     assert listeners.is_loopback(address)
-    assert listeners.violation([FakeProcess([conn("tcp", address, 50000)])], 8123) is None
+    assert listeners.violation([FakeProcess([conn("tcp", address, 50000)])]) is None
 
 
 @pytest.mark.parametrize("address", ["0.0.0.0", "::", "10.1.2.3", "192.168.0.7", "fe80::1%en0", "::ffff:10.1.2.3", "::ffff:0.0.0.0", "", "lo0"])
@@ -61,11 +61,11 @@ def test_every_other_address_is_refused(address: str) -> None:
 
 
 @pytest.mark.parametrize(("port", "allowed"), [
-    (8123, True), (49152, True), (60000, True), (65535, True), (49151, False), (8100, False), (28100, False), (5432, False), (1, False),
+    (8123, False), (49152, True), (60000, True), (65535, True), (49151, False), (8100, False), (28100, False), (5432, False), (1, False),
 ])
-def test_a_port_is_allowed_when_it_is_its_own_or_one_the_system_picks(port: int, allowed: bool) -> None:
-    assert listeners.port_allowed(port, 8123) is allowed
-    found = listeners.violation([FakeProcess([conn("tcp", "127.0.0.1", port)])], 8123)
+def test_a_port_is_allowed_when_it_is_one_the_system_picks(port: int, allowed: bool) -> None:
+    assert listeners.port_allowed(port) is allowed
+    found = listeners.violation([FakeProcess([conn("tcp", "127.0.0.1", port)])])
     assert (found is None) is allowed
     if not allowed:
         assert f"127.0.0.1:{port}" in found and "a port it may not use" in found
@@ -75,16 +75,16 @@ def test_connections_on_loopback_are_fine_on_any_port_and_in_any_state() -> None
     sockets = [conn("tcp", "127.0.0.1", 9999, psutil.CONN_ESTABLISHED), conn("tcp", "127.0.0.1", 8100, psutil.CONN_TIME_WAIT),
                conn("tcp", "::1", 8101, psutil.CONN_CLOSE_WAIT), conn("tcp", "127.0.0.1", 8102, psutil.CONN_SYN_RECV),
                conn("tcp", "", 0, psutil.CONN_ESTABLISHED)]
-    assert listeners.violation([FakeProcess(sockets)], 8123) is None
+    assert listeners.violation([FakeProcess(sockets)]) is None
 
 
 @pytest.mark.parametrize("state", [psutil.CONN_ESTABLISHED, psutil.CONN_SYN_RECV, psutil.CONN_CLOSE_WAIT, psutil.CONN_NONE,
                                    psutil.CONN_TIME_WAIT])
 def test_a_connection_or_bound_socket_off_loopback_stops_the_engine_in_any_state(state: str) -> None:
-    found = listeners.violation([FakeProcess([conn("tcp", "192.168.7.7", 50001, state)])], 8123)
+    found = listeners.violation([FakeProcess([conn("tcp", "192.168.7.7", 50001, state)])])
     assert found == "had a connection on 192.168.7.7:50001 (tcp), an address other than 127.0.0.1"
     # A listener keeps its own wording.
-    assert listeners.violation([FakeProcess([conn("tcp", "0.0.0.0", 50001)])], 8123).startswith("listened on 0.0.0.0:50001")
+    assert listeners.violation([FakeProcess([conn("tcp", "0.0.0.0", 50001)])]).startswith("listened on 0.0.0.0:50001")
 
 
 def test_the_finder_reports_a_connection_off_loopback_and_leaves_loopback_connections_alone() -> None:
@@ -96,35 +96,35 @@ def test_the_finder_reports_a_connection_off_loopback_and_leaves_loopback_connec
 
 
 def test_a_bound_udp_socket_counts_and_one_that_is_not_bound_does_not() -> None:
-    assert listeners.violation([FakeProcess([conn("udp", "", 0)])], 8123) is None
-    found = listeners.violation([FakeProcess([conn("udp", "0.0.0.0", 50001)])], 8123)
+    assert listeners.violation([FakeProcess([conn("udp", "", 0)])]) is None
+    found = listeners.violation([FakeProcess([conn("udp", "0.0.0.0", 50001)])])
     assert "0.0.0.0:50001" in found and "udp" in found and "an address other than 127.0.0.1" in found
-    assert listeners.violation([FakeProcess([conn("udp", "127.0.0.1", 8100)])], 8123) is not None
-    assert listeners.violation([FakeProcess([conn("udp", "::1", 50001)])], 8123) is None
+    assert listeners.violation([FakeProcess([conn("udp", "127.0.0.1", 8100)])]) is not None
+    assert listeners.violation([FakeProcess([conn("udp", "::1", 50001)])]) is None
 
 
 def test_an_address_other_than_loopback_is_named_with_ipv6_brackets() -> None:
-    found = listeners.violation([FakeProcess([conn("tcp", "::", 50001)])], 8123)
+    found = listeners.violation([FakeProcess([conn("tcp", "::", 50001)])])
     assert "[::]:50001" in found
 
 
 def test_sockets_that_cannot_be_read_stop_the_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     for error in (psutil.AccessDenied(pid=4242), PermissionError("no"), psutil.Error("odd")):
-        found = listeners.violation([FakeProcess(error=error)], 8123)
+        found = listeners.violation([FakeProcess(error=error)])
         assert found is not None and "could not be checked" in found
     # A process that is still running but no longer answers is not a clean bill either.
     monkeypatch.setattr(listeners.procs, "alive", lambda proc: True)
-    assert listeners.violation([FakeProcess(error=psutil.NoSuchProcess(4242))], 8123) is not None
+    assert listeners.violation([FakeProcess(error=psutil.NoSuchProcess(4242))]) is not None
     # One that ended while we looked has nothing left to listen on.
     monkeypatch.setattr(listeners.procs, "alive", lambda proc: False)
-    assert listeners.violation([FakeProcess(error=psutil.NoSuchProcess(4242))], 8123) is None
+    assert listeners.violation([FakeProcess(error=psutil.NoSuchProcess(4242))]) is None
 
 
 def test_one_bad_socket_among_good_ones_is_found_in_any_process() -> None:
-    good = FakeProcess([conn("tcp", "127.0.0.1", 8123), conn("tcp", "::1", 61000)], pid=1)
+    good = FakeProcess([conn("tcp", "127.0.0.1", 55555), conn("tcp", "::1", 61000)], pid=1)
     bad = FakeProcess([conn("tcp", "127.0.0.1", 61001), conn("tcp", "0.0.0.0", 61002)], pid=2)
-    assert listeners.violation([good], 8123) is None
-    assert "0.0.0.0:61002" in listeners.violation([good, bad], 8123)
+    assert listeners.violation([good]) is None
+    assert "0.0.0.0:61002" in listeners.violation([good, bad])
 
 
 # ── the agent, with a stand-in engine ─────────────────────────────
@@ -146,8 +146,8 @@ def counting(monkeypatch: pytest.MonkeyPatch) -> list[tuple[float, str | None]]:
     looks: list[tuple[float, str | None]] = []
     real = listeners.violation
 
-    def counted(processes, own_port):
-        found = real(processes, own_port)
+    def counted(processes):
+        found = real(processes)
         looks.append((time.monotonic(), found))
         return found
 
@@ -157,7 +157,7 @@ def counting(monkeypatch: pytest.MonkeyPatch) -> list[tuple[float, str | None]]:
 
 @real_sandbox
 @pytest.mark.asyncio
-async def test_listeners_on_loopback_in_the_picked_range_and_its_own_port_are_left_alone(
+async def test_listeners_on_loopback_in_the_picked_range_are_left_alone(
     setup: Setup, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
     looks = counting(monkeypatch)
@@ -203,7 +203,7 @@ def free_port_below_the_picked_range() -> int:
 
 @real_sandbox
 @pytest.mark.asyncio
-async def test_a_loopback_listener_on_another_port_stops_the_engine_within_the_interval(
+async def test_a_loopback_listener_below_the_picked_range_stops_the_engine_within_the_interval(
     setup: Setup, monkeypatch: pytest.MonkeyPatch  # noqa: F811
 ) -> None:
     port = free_port_below_the_picked_range()
@@ -293,7 +293,7 @@ async def test_sockets_that_cannot_be_read_stop_the_engine_at_once(
 async def test_a_listener_found_is_logged_as_an_error_and_the_key_is_gone(
     setup: Setup, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture  # noqa: F811
 ) -> None:
-    monkeypatch.setattr(listeners, "violation", lambda processes, own_port: "listened on 0.0.0.0:50000 (tcp), an address other than 127.0.0.1")
+    monkeypatch.setattr(listeners, "violation", lambda processes: "listened on 0.0.0.0:50000 (tcp), an address other than 127.0.0.1")
     manager, deployment_id = setup.manager(), setup.deployment()
     with caplog.at_level("ERROR", logger=manager_module.log.name):
         await setup.run(manager, deployment_id)
@@ -362,8 +362,8 @@ class Other:
         return self._conns
 
 
-def find(others, *, families=(), ports=(8123,), group_of=lambda pid: 77777) -> list[listeners.Outside]:
-    return listeners.outside_families(ME, set(families), set(ports), processes=lambda: others, own_group=GROUP, me=1,
+def find(others, *, families=(), group_of=lambda pid: 77777) -> list[listeners.Outside]:
+    return listeners.outside_families(ME, set(families), processes=lambda: others, own_group=GROUP, me=1,
                                       pgid=group_of)
 
 
@@ -387,7 +387,7 @@ def test_a_process_outside_every_family_may_hold_no_listener_loopback_included()
     for sock in (conn("tcp", "127.0.0.1", 55555), conn("tcp", "::1", 61000), conn("tcp", "127.0.0.1", 8123),
                  conn("tcp", "127.0.0.1", 8222), conn("tcp", "127.0.0.1", 8100), conn("udp", "127.0.0.1", 55556),
                  conn("udp", "::1", 8123)):
-        found = find([Other(5000, conns=[sock])], ports=(8123, 8222))
+        found = find([Other(5000, conns=[sock])])
         assert [o.pid for o in found] == [5000] and not found[0].connection, sock
         assert "listener" in found[0].describe() and found[0].where in found[0].describe()
 
@@ -399,11 +399,11 @@ def test_a_process_outside_every_family_may_hold_connections_on_loopback_in_any_
     assert find([Other(5000, conns=sockets)]) == []
 
 
-def test_a_listener_on_loopback_in_the_picked_range_or_on_an_engines_own_port_is_still_fine_inside_its_family() -> None:
-    sockets = [conn("tcp", "127.0.0.1", 55555), conn("tcp", "::1", 61000), conn("tcp", "127.0.0.1", 8123)]
+def test_a_listener_on_loopback_in_the_picked_range_is_still_fine_inside_its_family() -> None:
+    sockets = [conn("tcp", "127.0.0.1", 55555), conn("tcp", "::1", 61000)]
     process = Other(5003, conns=sockets)
     assert find([process], families={5003}) == []  # the family is not the finder's business
-    assert listeners.violation([FakeProcess(sockets)], 8123) is None  # and its own rule lets these through
+    assert listeners.violation([FakeProcess(sockets)]) is None  # and its own rule lets these through
     assert len(find([process])) == 1  # the same process outside the family is found
 
 
@@ -483,10 +483,10 @@ class Account:
         manager._outside_still = lambda e: not self.gone
         self.again_calls: list[listeners.Outside] = []
         self.again = lambda entry: [entry]  # the process is looked at again: it is as it was
-        manager._outside_again = lambda entry, uid, families, ports: (self.again_calls.append(entry), self.again(entry))[1]
+        manager._outside_again = lambda entry, uid, families: (self.again_calls.append(entry), self.again(entry))[1]
         manager._start_idle_look = lambda: None  # the tests that want the manager-level look run it themselves
 
-    def finder(self, uid, families, ports):
+    def finder(self, uid, families):
         assert uid == ME
         self.scans += 1
         self.times.append(time.monotonic())
@@ -991,7 +991,7 @@ if os.fork() == 0:
         family = procs.collect(record, manager._leader(record))  # noqa: SLF001
         assert helper_pid not in {p.pid for p in family}, "the record's own search finds it"
         # Read-only look at every process of this user; only the helper's entry goes on.
-        everything = listeners.outside_families(os.getuid(), {p.pid for p in family}, {record["port"]})
+        everything = listeners.outside_families(os.getuid(), {p.pid for p in family})
         mine = [o for o in everything if o.pid == helper_pid]
         assert len(mine) == 1 and mine[0].address == "0.0.0.0" and mine[0].kind == "tcp" and token not in mine[0].describe()
         assert mine[0].name and mine[0].exe != "unknown"
@@ -1052,8 +1052,8 @@ def end_helper(pid: int | None, created: float | None, token: str) -> None:
 
 def only_pid(pid: int):
     """The real finder (read-only), its results reduced to one pid: nothing else of this user is ever passed on."""
-    def finder(uid, families, ports):
-        return [o for o in listeners.outside_families(uid, families, ports) if o.pid == pid]
+    def finder(uid, families):
+        return [o for o in listeners.outside_families(uid, families) if o.pid == pid]
     return finder
 
 
@@ -1139,7 +1139,7 @@ async def test_a_helper_listening_on_every_address_is_reported_and_ended(setup: 
         assert (binds[2:] == [f"{lan} listening"]) if lan else (binds[2:] == [])
         record = manager._record(deployment_id)  # noqa: SLF001
         family = procs.collect(record, manager._leader(record))  # noqa: SLF001
-        everything = listeners.outside_families(os.getuid(), {p.pid for p in family}, {record["port"]})
+        everything = listeners.outside_families(os.getuid(), {p.pid for p in family})
         mine = [o for o in everything if o.pid == helper_pid]
         assert len(mine) == 1 and mine[0].address in ("0.0.0.0", "::", lan) and not mine[0].connection
         await manager._outside_act(mine)  # noqa: SLF001
@@ -1194,7 +1194,7 @@ async def test_a_helper_that_closed_its_listener_and_keeps_a_connection_is_still
         assert [c.status for c in sockets] == [psutil.CONN_ESTABLISHED], sockets  # the listener is closed
         record = manager._record(deployment_id)  # noqa: SLF001
         family = procs.collect(record, manager._leader(record))  # noqa: SLF001
-        everything = listeners.outside_families(os.getuid(), {p.pid for p in family}, {record["port"]})
+        everything = listeners.outside_families(os.getuid(), {p.pid for p in family})
         mine = [o for o in everything if o.pid == helper_pid]
         assert len(mine) == 1 and mine[0].connection and mine[0].address == lan
         assert "had a connection on" in mine[0].describe()
@@ -1338,7 +1338,7 @@ def test_the_second_look_at_one_process_says_what_it_is_now() -> None:
             if isinstance(process, Exception):
                 raise process
             return process
-        return listeners.outside_again(first, ME, set(), (8123,), lookup=lookup, **kw, **options)
+        return listeners.outside_again(first, ME, set(), lookup=lookup, **kw, **options)
 
     assert again(psutil.NoSuchProcess(5000)) == []  # gone
     assert again(Other(5000, created=2000.0, conns=[conn("tcp", "127.0.0.1", 55555)])) == []  # the pid is another process now
@@ -1412,7 +1412,7 @@ while True:
         sock.bind(("127.0.0.1", {PORT}))
         break
     except OSError:
-        time.sleep(0.02)  # the engine still holds its port
+        time.sleep(0.02)  # another program still holds the port
 sock.listen()
 with open(os.path.join(folder, "port.txt"), "w") as out:
     out.write(str(sock.getsockname()[1]))
@@ -1452,42 +1452,42 @@ async def wait_for_file(path: Path) -> str:
 
 
 @pytest.mark.parametrize(
-    "own_port",
+    "named_port",
     [
         pytest.param(False, id="in the picked range", marks=pytest.mark.skipif(
             sys.platform != "darwin",
             reason="macOS only (a port-0 bind lands in macOS's 49152-65535 range; Linux picks from 32768-60999); runs in the Mac gate",
         )),
-        pytest.param(True, id="on the stopped engine's own port"),
+        pytest.param(True, id="on the port that named the stopped engine"),
     ],
 )
 @pytest.mark.asyncio
 async def test_a_detached_helper_listening_on_loopback_after_its_engine_stopped_is_ended_and_the_next_start_goes_ahead(
-    setup: Setup, tmp_path: Path, own_port: bool  # noqa: F811
+    setup: Setup, tmp_path: Path, named_port: bool  # noqa: F811
 ) -> None:
     manager, deployment_id = setup.manager(outside_check=True, poll_interval=0.5), setup.deployment()
     manager.listener_check_interval_s = 1000.0
     manager._start_idle_look = lambda: None  # noqa: SLF001
     watch = {"pid": None}
 
-    def finder(uid, families, ports):  # the real finder, read-only; only the helper's own pid goes on
-        return [o for o in listeners.outside_families(uid, families, ports) if o.pid == watch["pid"]]
+    def finder(uid, families):  # the real finder, read-only; only the helper's own pid goes on
+        return [o for o in listeners.outside_families(uid, families) if o.pid == watch["pid"]]
 
     manager._outside_finder = finder  # noqa: SLF001
     port = setup.payload(deployment_id)["port"]
     folder = tmp_path / "helper"
     folder.mkdir()
-    helper = Detached(helper_code(LISTEN_ON.replace("{PORT}", str(port if own_port else 0)), str(folder)))
+    helper = Detached(helper_code(LISTEN_ON.replace("{PORT}", str(port if named_port else 0)), str(folder)))
     try:
-        await setup.run(manager, deployment_id, port=port)  # the engine serves on `port`
+        await setup.run(manager, deployment_id, port=port)
         assert helper.popen.poll() is None
         # While the engine lives, only the engine is looked at (the finder is told about no helper yet).
         assert (await manager.stop_native_worker({"deployment_id": deployment_id, "grace_s": 0.5}))["stopped"] is True
         watch["pid"] = int(await wait_for_file(folder / "helper.pid"))
         helper_port = int((folder / "port.txt").read_text())
-        assert (helper_port == port) if own_port else (helper_port >= listeners.FIRST_PICKED_PORT)
+        assert (helper_port == port) if named_port else (helper_port >= listeners.FIRST_PICKED_PORT)
         assert psutil.Process(watch["pid"]).net_connections(kind="inet")[0].status == psutil.CONN_LISTEN
-        assert [o.pid for o in finder(ME, set(), {port})] == [watch["pid"]], "the helper is found"
+        assert [o.pid for o in finder(ME, set())] == [watch["pid"]], "the helper is found"
         await manager._look_after_stop(deployment_id)  # noqa: SLF001 - what a stop does next
         await gone(watch["pid"])
         record = manager._record(deployment_id)  # noqa: SLF001
@@ -1510,7 +1510,7 @@ async def test_a_detached_helper_with_only_an_established_loopback_connection_is
         pid = int(await wait_for_file(tmp_path / "helper.pid"))
         sockets = psutil.Process(pid).net_connections(kind="inet")
         assert sockets and {c.status for c in sockets} == {psutil.CONN_ESTABLISHED}, sockets
-        assert [o for o in listeners.outside_families(ME, set(), {8123}) if o.pid == pid] == []
+        assert [o for o in listeners.outside_families(ME, set()) if o.pid == pid] == []
     finally:
         helper.end()
 
@@ -1541,9 +1541,9 @@ async def test_a_staged_programs_established_connection_off_loopback_is_reported
     account = Account(manager, clears=True)
     join_step = Other(700, name="faden-agent", exe=STAGED, conns=[lan()])
     up = {"engine": False}
-    manager._outside_finder = lambda uid, families, ports: (  # noqa: SLF001 - the real rule, over this one fake process
+    manager._outside_finder = lambda uid, families: (  # noqa: SLF001 - the real rule, over this one fake process
         [] if account.ends or not up["engine"] else listeners.outside_families(
-            uid, families, ports, processes=lambda: [join_step], own_group=GROUP, me=1, pgid=lambda pid: 77777))
+            uid, families, processes=lambda: [join_step], own_group=GROUP, me=1, pgid=lambda pid: 77777))
     await setup.run(manager, deployment_id)
     up["engine"] = True  # the join step starts its connection while the engine runs
     record = await until_stopped(manager, deployment_id)

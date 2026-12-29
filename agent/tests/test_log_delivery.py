@@ -1,23 +1,29 @@
-"""No log line is dropped on its way to Loki: the log on disk is the queue.
+"""No log line Loki still takes is dropped on its way there: the log on disk is the queue.
 
 Each shipper moved its cursor as soon as it had read, whether Loki took the
 lines or not, so every failed push -- every restart of the server -- lost
 them. The journal reader also asked for the *last* N entries after its
 cursor, skipping the middle of anything longer than one batch.
+
+Loki takes nothing older than a week, and refused the whole push for one such
+line; a cursor waiting for that push never moved. Those lines are left out.
 """
 
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from faden_agent import log_collector
 from faden_agent.container_log_forwarder import ContainerLogForwarder
-from faden_agent.log_collector import LogCollector
+from faden_agent.log_collector import LogCollector, LogEntry
 from faden_agent.log_cursors import LogCursors
+from faden_agent.loki_client import LokiClient
 
 pytestmark = pytest.mark.anyio()
 
@@ -138,3 +144,58 @@ async def test_a_container_backlog_drains_over_passes(monkeypatch: pytest.Monkey
         await forwarder._collect_all()
     # ``--since`` includes the line it names, which Loki takes as the same entry again.
     assert sorted(set(loki.sent), key=lambda t: int(t.split()[1])) == [f"line {i}" for i in range(10)]
+
+
+# ── lines older than Loki takes ──────────────────────────────────────────
+
+_DAY_NS = 24 * 3600 * 1_000_000_000
+
+
+def _loki_client(posted: list[dict[str, Any]], status: int = 204) -> LokiClient:
+    def handler(request: httpx.Request) -> httpx.Response:
+        posted.append(json.loads(request.content))
+        return httpx.Response(status)
+
+    return LokiClient(loki_url="http://loki", labels={"job": "node-agent"},
+                      http=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+
+
+def _sent(posted: list[dict[str, Any]]) -> list[str]:
+    return [value[1] for push in posted for stream in push["streams"] for value in stream["values"]]
+
+
+async def test_lines_older_than_a_week_are_left_out_and_the_rest_sent() -> None:
+    posted: list[dict[str, Any]] = []
+    now = time.time_ns()
+    lines = [LogEntry(now - 42 * _DAY_NS, "from an earlier install"), LogEntry(now - 6 * _DAY_NS, "six days old"),
+             LogEntry(now, "today")]
+    assert await _loki_client(posted).push(lines)
+    assert _sent(posted) == ["six days old", "today"]
+
+
+async def test_a_push_of_only_too_old_lines_sends_nothing_and_counts_as_taken() -> None:
+    # Loki answers such a push with 400; the journal position waited for it and never moved
+    # (seen with a position left from an earlier install, 42 days back).
+    posted: list[dict[str, Any]] = []
+    client = _loki_client(posted, status=400)
+    too_old = time.time_ns() - LokiClient.MAX_AGE_SEC * 1_000_000_000 - 1
+    assert await client.push([LogEntry(too_old, "old")])
+    assert await client.push_streams(labels={"container": "faden-rt-1"}, entries=[(too_old, "old")])
+    assert posted == []
+
+
+async def test_container_lines_older_than_a_week_are_left_out_with_a_warning(caplog: pytest.LogCaptureFixture) -> None:
+    posted: list[dict[str, Any]] = []
+    now = time.time_ns()
+    with caplog.at_level("WARNING", logger="faden_agent.loki_client"):
+        assert await _loki_client(posted).push_streams(
+            labels={"container": "faden-rt-1"}, entries=[(now - 8 * _DAY_NS, "old"), (now, "new")])
+    assert _sent(posted) == ["new"]
+    # The gap in the central log is named: which stream, and from when to when.
+    assert "Left out 1 log lines of faden-rt-1 from " in caplog.text
+
+
+async def test_a_refused_push_of_recent_lines_still_counts_as_refused() -> None:
+    posted: list[dict[str, Any]] = []
+    assert not await _loki_client(posted, status=400).push([LogEntry(time.time_ns(), "today")])
+    assert _sent(posted) == ["today"]

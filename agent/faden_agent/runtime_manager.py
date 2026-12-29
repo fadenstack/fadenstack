@@ -19,7 +19,7 @@ import httpx
 ProgressEmitter = Callable[[dict[str, Any]], Awaitable[None]]
 
 from faden_agent.event_buffer import EventBuffer
-from faden_agent.runtimes import ContainerRuntime, ContainerRuntimeError, check_image_ref
+from faden_agent.runtimes import ContainerRuntime, ContainerRuntimeError, check_image_ref, listed_names
 from faden_agent.state_store import StateStore
 
 log = logging.getLogger(__name__)
@@ -41,6 +41,46 @@ _SAFE_LOG_TOKEN = re.compile(r"[A-Za-z0-9._-]{1,128}")
 
 class RuntimeManagerError(RuntimeError):
     """Raised when local runtime operations fail."""
+
+
+def _shared_files(model_dir: Path, store: Path) -> dict[Path, int]:
+    """The files in the store's shared folder the model's blobs link to, with their sizes.
+
+    The Hugging Face library keeps a downloaded file once, as ``<store>/blobs/<xx>/<hash>``,
+    and each model's ``blobs`` folder holds a link to it. Links are read, never followed. A
+    shared folder that is itself a link is refused, so nothing outside the store is deleted
+    through it.
+    """
+    shared_dir = store / "blobs"
+    found: dict[Path, int] = {}
+    try:
+        entries = list((model_dir / "blobs").iterdir())
+    except OSError:
+        return found
+    for entry in entries:
+        try:
+            if not stat.S_ISLNK(entry.lstat().st_mode):
+                continue
+            target = Path(os.path.normpath(entry.parent / os.readlink(entry)))
+        except OSError:
+            continue
+        if not target.is_relative_to(shared_dir) or len(target.relative_to(shared_dir).parts) != 2:
+            continue
+        for folder in (shared_dir, target.parent):
+            try:
+                is_link = stat.S_ISLNK(folder.lstat().st_mode)
+            except OSError:
+                break
+            if is_link:
+                raise RuntimeManagerError(f"{folder} is a symlink; refusing to remove through it")
+        else:
+            try:
+                st = target.lstat()
+            except OSError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                found[target] = st.st_size
+    return found
 
 
 class RuntimeManager:
@@ -491,9 +531,14 @@ class RuntimeManager:
     ) -> dict[str, Any]:
         """Delete one model (``models--<org>--<name>``) from the store; idempotent.
 
-        Refused while a native worker's snapshot lies inside it. Takes the same lock as a sync,
-        never follows a symlink (``shutil.rmtree`` unlinks them) and stays inside the store.
+        Also deletes each file in the store's shared folder that the model linked to and
+        no other model links to any more (the Hugging Face library's own deletion, as the
+        server does for its cache). Refused while a native worker's snapshot lies inside
+        it. Takes the same lock as a sync, never follows a symlink (links are unlinked)
+        and stays inside the store.
         """
+        from huggingface_hub import DeleteCacheStrategy
+
         from faden_agent.model_puller import (  # noqa: PLC0415
             ModelPullerError, _lock_for_model_dir, _safe_join, _safe_leaf_name, is_within,
         )
@@ -529,6 +574,7 @@ class RuntimeManager:
             freed = 0
             removed = False
             if model_dir.is_dir():
+                shared = _shared_files(model_dir, store)
                 for root, _dirs, files in os.walk(model_dir, followlinks=False):
                     for f in files:
                         try:
@@ -537,7 +583,13 @@ class RuntimeManager:
                             continue
                         if not stat.S_ISLNK(st.st_mode):
                             freed += st.st_size
-                shutil.rmtree(model_dir)
+                DeleteCacheStrategy(
+                    expected_freed_size=freed + sum(shared.values()), blobs=frozenset(), refs=frozenset(),
+                    repos=frozenset({model_dir}), snapshots=frozenset(), cache_dir=store,
+                ).execute()
+                if os.path.lexists(model_dir):
+                    raise RuntimeManagerError(f"{name} could not be removed completely; the agent's log says why.")
+                freed += sum(size for path, size in shared.items() if not os.path.lexists(path))
                 removed = True
             if not locks.is_symlink() and (locks / name).is_dir() and not (locks / name).is_symlink():
                 shutil.rmtree(locks / name, ignore_errors=True)
@@ -623,6 +675,24 @@ class RuntimeManager:
             correlation_id=runtime_id,
         )
         return {"runtime_id": runtime_id, "container_name": container_name, "endpoint_url": endpoint}
+
+    async def running_workloads(self) -> list[str]:
+        """The containers of the workloads this agent started that run now (one ``docker ps``).
+
+        A stopped workload keeps its record until it is removed, so the record alone does not say.
+        Raises when the container runtime cannot be asked.
+        """
+        names = {
+            str(row.get("container_name"))
+            for row in self._state.state.workloads.values()
+            if isinstance(row, dict) and row.get("container_name")
+        }
+        if not names:
+            return []
+        running: set[str] = set()
+        for line in await self._runtime.ps(all_=False):
+            running.update(listed_names(line) & names)
+        return sorted(running)
 
     async def stop_workload(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Stop a running workload container.

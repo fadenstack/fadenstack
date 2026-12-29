@@ -35,6 +35,27 @@ _NATIVE_COMMANDS = frozenset({
 })
 
 
+def synced_profile(payload: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    """The profile and its revision from a ``sync_node_profile`` payload.
+
+    The server sends ``{"profile": {...} or None, "revision": "..."}``; None unassigns. A 0.7.4 server
+    sent the profile itself as the payload, on assign only: that shape is read as the profile, with no
+    revision. The revision is opaque here: the agent confirms it in its answer and never orders by it.
+    It is not kept in the state file, which stays readable by 0.2.12 (test_compat_0_2_12.py).
+    """
+    if "profile" in payload:
+        profile = payload.get("profile")
+    elif "id" in payload and "update_config" in payload:
+        profile = payload
+    else:
+        profile = None
+    revision = payload.get("revision")
+    return (
+        profile if isinstance(profile, dict) else None,
+        revision if isinstance(revision, str) and revision else None,
+    )
+
+
 def _without_secrets(normalized: dict[str, Any]) -> dict[str, Any]:
     result = normalized.get("result")
     if not isinstance(result, dict) or not SECRET_RESULT_KEYS & result.keys():
@@ -55,6 +76,7 @@ class CommandDispatcher:
         on_refresh_inventory: Callable[[], None] | None = None,
         ray_manager: RayManager | None = None,
         native_manager: Any = None,
+        page_cache: Any = None,
     ) -> None:
         self._state = state_store
         self._runtime = runtime_manager
@@ -64,6 +86,9 @@ class CommandDispatcher:
         self._ray = ray_manager
         #: ``native.manager.NativeRuntimeManager`` on a Mac; ``None`` elsewhere.
         self._native = native_manager
+        #: ``page_cache.PageCacheRelease``: lets go of model files' page cache
+        #: before a model starts where the accelerator shares system memory.
+        self._page_cache = page_cache
         # command_id -> running task.  The backend re-dispatches in-flight
         # commands on reconnect (E); the stream connection must never run
         # the same deploy twice concurrently (two ``docker run`` = two
@@ -72,6 +97,10 @@ class CommandDispatcher:
         #: Which commands may run beside which (command_order.py): they run
         #: beside the connection's reading now, not inside it.
         self._order = CommandOrder()
+
+    async def _release_page_cache(self, what: str) -> None:
+        if self._page_cache is not None:
+            await self._page_cache.before_start(what)
 
     async def handle(self, command: dict[str, Any], emit_progress: ProgressEmitter) -> dict[str, Any]:
         """Execute command and return normalized result payload."""
@@ -290,10 +319,12 @@ class CommandDispatcher:
         if command_type == NodeCommandType.RUN_SERVE_APP.value:
             if not self._ray:
                 raise RuntimeManagerError("Ray manager not available")
+            await self._release_page_cache("a model start")
             return await self._ray.run_serve_app(payload)
         if command_type == NodeCommandType.SCALE_SERVE_APP.value:
             if not self._ray:
                 raise RuntimeManagerError("Ray manager not available")
+            await self._release_page_cache("a copy count change")
             return await self._ray.scale_serve_app(payload)
         if command_type == NodeCommandType.DELETE_SERVE_APP.value:
             if not self._ray:
@@ -337,6 +368,7 @@ class CommandDispatcher:
             image = self._resolve_image(payload)
             if image:
                 self._guard.validate_image(image)
+            await self._release_page_cache("a workload start")
         if command_type == NodeCommandType.DEPLOY_WORKLOAD.value:
             return await self._runtime.deploy_workload(payload, emit_progress=emit_progress)
         if command_type == NodeCommandType.START_WORKLOAD.value:
@@ -356,7 +388,10 @@ class CommandDispatcher:
         if command_type == NodeCommandType.COLLECT_DIAGNOSTICS.value:
             return await self._runtime.collect_diagnostics()
         if command_type == NodeCommandType.SYNC_MODEL.value:
-            return await self._runtime.sync_model(payload, emit_progress=emit_progress)
+            synced = await self._runtime.sync_model(payload, emit_progress=emit_progress)
+            if self._page_cache is not None and isinstance(synced, dict):
+                await self._page_cache.after_sync(synced.get("model_dir_name"))
+            return synced
         if command_type == NodeCommandType.REMOVE_MODEL.value:
             # Capability-gated (``model_remove``, advertised only with the native runtime): a machine
             # without it answers as an unknown command, as 0.2.12 would.
@@ -388,17 +423,25 @@ class CommandDispatcher:
                 "reason": "host_op not enabled by default on agent.",
             }
         if command_type == NodeCommandType.SYNC_NODE_PROFILE.value:
-            profile = payload.get("profile")
-            self._state.state.profile = profile if isinstance(profile, dict) else None
+            profile, revision = synced_profile(payload)
+            self._state.state.profile = profile
             self._state.save()
-            log.info("Node profile synced: %s", profile.get("name") if isinstance(profile, dict) else None)
-            return {"synced": True}
+            log.info("Node profile synced: %s (revision %s)", profile.get("name") if profile else None, revision)
+            # The revision confirms what was stored; the server shows the profile as applied on it.
+            return {"synced": True, "revision": revision}
         if command_type == NodeCommandType.CHECK_SYSTEM_UPDATES.value:
             profile = self._state.state.profile or {}
-            return await system_updater.check_updates(
+            result = await system_updater.check_updates(
                 emit_progress, update_config=profile.get("update_config"),
             )
+            # A check that failed says so, and never reads "up to date".
+            if result.get("error"):
+                raise RuntimeManagerError(result["error"])
+            return result
         if command_type == NodeCommandType.APPLY_SYSTEM_UPDATES.value:
+            refusal = await self._serving_refusal(payload)
+            if refusal:
+                raise PolicyViolationError(refusal)
             profile = self._state.state.profile or {}
             ucfg = dict(profile.get("update_config") or {})
             scope = str(payload.get("scope", "all"))
@@ -411,6 +454,38 @@ class CommandDispatcher:
                 raise RuntimeManagerError(result["error"])
             return result
         raise RuntimeManagerError(f"Unsupported command type: {command_type}")
+
+    async def _serving_refusal(self, payload: dict[str, Any]) -> str | None:
+        """Why this machine must not install updates or reboot now; None when it may.
+
+        An update can restart the container runtime or the GPU driver, and a reboot stops all that
+        runs. The server refuses first, from what it stores (backend services/nodes/update_guard.py).
+        This is the machine's own check of what runs on it: model containers this agent started,
+        which a drain does not move, and the Ray runtime, which holds copies until a drain is done.
+        Ray is accepted only with ``drain_checked``, which the server adds once its check passed;
+        a server older than 0.7.5 never adds it.
+        """
+        try:
+            running = await self._runtime.running_workloads()
+        except Exception as exc:  # noqa: BLE001 - not knowing is a no
+            return f"Could not check for model containers on this machine ({exc}). Nothing was installed."
+        if running:
+            return (
+                f"Model containers run on this machine ({', '.join(running)}). Stop them before installing "
+                "updates or rebooting: a drain does not move them."
+            )
+        if self._ray is None or payload.get("drain_checked") is True:
+            return None
+        try:
+            ray_runs = await self._ray.runtime_running()
+        except Exception as exc:  # noqa: BLE001 - not knowing is a no
+            return f"Could not check whether Ray runs on this machine ({exc}). Nothing was installed."
+        if ray_runs:
+            return (
+                "Ray runs on this machine, and the server has not confirmed that its drain is done. "
+                "Drain the machine first."
+            )
+        return None
 
     @staticmethod
     def _resolve_image(payload: dict[str, Any]) -> str:

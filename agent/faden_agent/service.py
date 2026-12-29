@@ -28,9 +28,11 @@ from faden_agent.log_collector import LogCollector
 from faden_agent.log_cursors import LogCursors
 from faden_agent.loki_client import LokiClient
 from faden_agent.ray_log_forwarder import RayServeLogForwarder
+from faden_agent import model_store
 from faden_agent.image_loader import download_image_tar, load_image_from_backend
 from faden_agent.model_puller import pull_model
 from faden_agent.model_tls import ModelTls
+from faden_agent.page_cache import PageCacheRelease
 from faden_agent.policy_guard import PolicyGuard
 from faden_agent.mac_status import collect as collect_mac_status
 from faden_agent.mac_status import refresh_forever as refresh_mac_status
@@ -140,6 +142,19 @@ def add_native_proxy_capabilities(static_capabilities: dict[str, Any], failure: 
         log.error("The native model-TLS proxy failed its self-test; model_tls is not advertised: %s", failure)
 
 
+def _note_container_runtime(capabilities: dict[str, Any]) -> None:
+    """Say at start when there is no container runtime.
+
+    A warning on Linux, where model runtimes run in containers. A Mac serves
+    models natively and has no container runtime by design: an info line.
+    """
+    if bool(capabilities.get("docker_available")):
+        return
+    if sys.platform == "darwin":
+        log.info("No container runtime on this Mac: it serves models natively.")
+        return
+    log.warning("Container runtime is not available; runtime commands will fail until daemon is reachable.")
+
 class NodeAgentService:
     """Bootstraps onboarding and runs persistent stream loop."""
 
@@ -174,6 +189,8 @@ class NodeAgentService:
         gpu_collector = detect_gpu()
         log.info("Detected GPU collector: %s", gpu_collector.vendor)
 
+        if sys.platform == "linux":  # a Mac's store is made by `start`, for the service's own account
+            model_store.make(self._config.model_store_root)
         # A Hugging Face cache already on the machine is reused, not copied:
         # the backend mounts it into the runtime container, and a model that
         # is complete in it is not downloaded again (model_puller).
@@ -199,8 +216,7 @@ class NodeAgentService:
             self._log_tasks.append(asyncio.create_task(refresh_mac_status(static_capabilities)))
         await self._start_power_guard()
         log.info("Static capabilities: %s", static_capabilities)
-        if not bool(static_capabilities.get("docker_available")):
-            log.warning("Container runtime is not available; runtime commands will fail until daemon is reachable.")
+        _note_container_runtime(static_capabilities)
 
         # Prime cpu_percent so first utilization report is non-zero
         psutil.cpu_percent()
@@ -213,17 +229,24 @@ class NodeAgentService:
             emit_progress: Callable[[dict[str, Any]], Any] | None = None,
         ) -> None:
             """Pull model files from the backend using the node credential."""
+            from faden_agent import hf_download  # noqa: PLC0415
+
             credential = self._state_store.state.credential
             if not credential:
                 raise RuntimeError("No credential available for model pull.")
-            await pull_model(
-                client=self._client.http,
-                credential=credential,
-                model_sync=model_sync,
-                model_store_root=self._config.model_store_root,
-                machine_hf_cache=self._hf_cache,
-                emit_progress=emit_progress,
-            )
+            try:
+                await pull_model(
+                    client=self._client.http,
+                    credential=credential,
+                    model_sync=model_sync,
+                    model_store_root=self._config.model_store_root,
+                    machine_hf_cache=self._hf_cache,
+                    emit_progress=emit_progress,
+                )
+            except PermissionError as exc:
+                raise RuntimeError(hf_download.store_problem(
+                    self._config.model_store_root, str(model_sync.get("hf_repo_id") or "") or None
+                ) or str(exc)) from exc
 
         async def _download_model(
             *,
@@ -303,6 +326,8 @@ class NodeAgentService:
             directory=tls_dir,
             host_directory=self._config.model_tls_host_dir or None,
             image_loader=_load_tls_image,
+            engine_socket=self._native.engine_socket if self._native is not None else None,
+            loopback_only=self._config.loopback_only,
         )
 
         async def _refresh_now() -> None:
@@ -375,6 +400,11 @@ class NodeAgentService:
             on_refresh_inventory=stream.trigger_inventory,
             ray_manager=ray_manager,
             native_manager=native_manager,
+            page_cache=PageCacheRelease(
+                store_root=self._config.model_store_root,
+                other_roots=(self._hf_cache,),
+                gpu_collector=gpu_collector,
+            ),
         )
         stream._dispatcher = dispatcher
         if self._power is not None:
@@ -515,10 +545,11 @@ class NodeAgentService:
         """Darwin only: the metrics-only pass-through, advertised as ``native_metrics: {port}`` once it is bound."""
         if self._native is None or not self._config.native_metrics_port or self._metrics_passthrough is not None:
             return
-        from faden_agent.native_metrics import MetricsPassthrough, worker_port  # noqa: PLC0415
+        from faden_agent.native_metrics import MetricsPassthrough, running_worker  # noqa: PLC0415
 
         native = self._native
-        server = MetricsPassthrough(lambda: worker_port(native), port=self._config.native_metrics_port)
+        where: dict[str, Any] = {"bind_hosts": ("127.0.0.1",)} if self._config.loopback_only else {}
+        server = MetricsPassthrough(lambda: running_worker(native), port=self._config.native_metrics_port, **where)
         try:
             server.start()
         except OSError as exc:
@@ -526,7 +557,7 @@ class NodeAgentService:
                       self._config.native_metrics_port, exc)
             return
         self._metrics_passthrough = server
-        static_capabilities["native_metrics"] = {"port": server.port}
+        static_capabilities["native_metrics"] = {"port": server.port, "token": True}  # takes metrics_token_sha256
         log.info("Metrics pass-through on port %s", server.port)
 
     async def _start_native(self, static_capabilities: dict[str, Any]) -> Any:
@@ -579,7 +610,8 @@ class NodeAgentService:
             log.info("Native workers after restart: %s", result)
         static_capabilities.update(manager.capabilities())
         # Darwin only (a native manager exists only there): the backend sends remove_model only to agents saying so.
-        static_capabilities["model_remove"] = 1
+        # 2: the removal also deletes the shared files no other model links to; the server asks for 2.
+        static_capabilities["model_remove"] = 2
         await manager.refresh_metal()
         self._native = manager
         return manager
@@ -629,10 +661,16 @@ class NodeAgentService:
         # A path is the backend's own address for pushes (log-sink?via=backend):
         # they go over this agent's client, with its credential.
         via_backend = loki_url.startswith("/")
+        credential = lambda: self._state_store.state.credential  # read at each push
         loki_client = LokiClient(
             loki_url=loki_url,
             http=self._client.http if via_backend else None,
-            credential=(lambda: self._state_store.state.credential) if via_backend else None,
+            credential=credential if via_backend else None,
+            # A straight address that refuses (Loki's gate asks for a token only
+            # the server holds): the backend's push path instead.
+            backend_sink=None if via_backend else self._backend_log_push_path,
+            backend_http=None if via_backend else self._client.http,
+            backend_credential=None if via_backend else credential,
             labels={
                 "job": "node-agent",
                 "host": self._config.advertise_host,
@@ -682,6 +720,14 @@ class NodeAgentService:
             ),
         )
         log.info("System log collection enabled → %s", loki_url)
+
+    async def _backend_log_push_path(self) -> str | None:
+        """The backend's own push path (``log-sink?via=backend``), or None when it offers none."""
+        credential = self._state_store.state.credential
+        if not credential:
+            return None
+        sink = await self._client.log_sink(credential=credential)
+        return sink if sink and sink.startswith("/") else None
 
     async def _discover_log_sink(self, runtime: Any) -> None:
         """Ask the backend where to send logs, until it answers.
@@ -751,6 +797,9 @@ class NodeAgentService:
                 version="0.1.0",
             )
         except HTTPStatusError as exc:
+            refused = _server_reason(exc.response) if exc.response.status_code == 403 else ""
+            if refused:  # the server refused this machine's address, not the token
+                raise RuntimeError(f"Enrollment refused (403): {refused}") from exc
             if exc.response.status_code in {401, 403}:
                 raise RuntimeError(
                     "Enrollment token rejected (401). The token was likely already "
@@ -767,3 +816,15 @@ class NodeAgentService:
             self._state_store.state.node_id = node_id
         self._state_store.save()
         log.info("Enrollment complete. node_id=%s", self._state_store.state.node_id)
+
+
+def _server_reason(response: Any) -> str:
+    """The server's own words for a refusal, as plain text of at most 300 characters (ASVS 5.0 V16.4.1)."""
+    try:
+        detail = response.json().get("detail")
+    except (ValueError, AttributeError):
+        return ""
+    if not isinstance(detail, str):
+        return ""
+    return "".join(c for c in detail if c.isprintable())[:300].strip()
+
