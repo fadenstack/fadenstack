@@ -192,7 +192,7 @@ def _start(monkeypatch: pytest.MonkeyPatch, home: Path) -> tuple[list[str], list
     monkeypatch.setattr(cli, "_run_cmd", _run_cmd)
     monkeypatch.setattr(cli, "_require_linux", lambda: None)
     monkeypatch.setattr(cli, "_sudo_prefix", lambda: ["sudo"])
-    monkeypatch.setattr(cli, "_agent_binary", lambda: "/usr/local/bin/faden-agent")
+    monkeypatch.setattr(cli, "_agent_binary", lambda **_k: "/usr/local/bin/faden-agent")
     monkeypatch.setenv("FADEN_NODE_AGENT_BACKEND_URL", "http://192.0.2.1:8000")
     cli.cmd_start(user=False)
     return lines, commands
