@@ -772,6 +772,10 @@ class _DeploymentFacts:
     #: The composed mount table -- the bundle's, plus the head node's own
     #: paths.  What the container will actually be started with.
     runtime_mounts: list[Any] = field(default_factory=list)
+    #: Why the machines' copies cannot be given one model path: they sit at
+    #: different paths inside the runtime containers, or a container cannot see
+    #: one. Copying again changes neither, so the gate says it instead of waiting.
+    artifact_layout_blockers: list[str] = field(default_factory=list)
     #: Serve goes behind the head's model-TLS proxy: the machine CA is on and
     #: the head's agent can run the proxy (``services/machine_tls``).
     model_tls: bool = False
@@ -1162,6 +1166,28 @@ class RayDeploymentManager:
                 fetch_to_server=server_only,
             )
             facts.artifact_readiness = readiness
+
+            if facts.artifact_layout_blockers:
+                # Copies the machines hold at different container paths, or
+                # that a container cannot see: copying again changes neither.
+                # ``ensure``'s fresh readiness knows nothing of that, so this
+                # pass used to say "Artifacts syncing" for good, with the reason
+                # in neither the API nor the console. Nor is it a case for the
+                # remote fallback below: a serving model would be applied again
+                # without its local copies.
+                self._observe(
+                    deployment,
+                    DeploymentPhase.PREPARING,
+                    "; ".join(facts.artifact_layout_blockers),
+                    False,
+                    observed={
+                        "reconciled": False,
+                        "reason": "artifact_layout",
+                        "blockers": list(facts.artifact_layout_blockers),
+                    },
+                    mark_observed=False,
+                )
+                return
 
             cannot_reach = bool(readiness.failed_node_ids or readiness.blockers)
 
@@ -2076,53 +2102,83 @@ class RayDeploymentManager:
         facts.artifact_readiness = readiness
 
         # One compiled ``model_source`` is used by every replica on every node,
-        # so the nodes have to agree on where the artifact lives.  They can
-        # legitimately disagree - ``model_store_root`` is per-agent
-        # configurable - and silently compiling the head's path would leave
-        # every other node loading from somewhere that does not exist.
-        distinct_roots = {v for v in readiness.root_paths.values() if v}
-        if len(distinct_roots) > 1:
-            readiness.blockers.append(
-                "Nodes report different artifact roots "
-                f"({', '.join(sorted(distinct_roots))}); a single model path cannot be compiled"
-            )
-            readiness.all_ready = False
-            host_root_path = None
-        else:
-            host_root_path = readiness.root_paths.get(str(head)) or next(
-                iter(distinct_roots), None
-            )
+        # so the nodes have to agree on where the model is -- inside their
+        # runtime containers, which is where Serve loads it. They can keep it in
+        # different host folders (``model_store_root`` is per-agent; agent 0.3.3
+        # gives a new install its own store while an older machine keeps
+        # ``~/.cache/huggingface``): each machine's store is mounted at the same
+        # container path (``/models``, ``bundles._NODE_MOUNT_POINTS``), so both
+        # hold the model at ``/models/models--<repo>/snapshots/<commit>``.
+        # Comparing the host folders refused such a cluster for good.
+        node_roots = {str(node): root for node, root in readiness.root_paths.items() if root}
+        distinct_roots = set(node_roots.values())
+        host_root_path = node_roots.get(str(head)) or next(iter(sorted(distinct_roots)), None)
         facts.artifact_root_path = host_root_path
-
-        # Apply D-3 container mount path translation if all_ready
-        if readiness.all_ready and host_root_path:
-            # The path the *head* sees.  Serve resolves the model inside the
-            # head's runtime container, so the mount table that matters is the
-            # one from the head's own bundle -- not from a bundle pinned on
-            # the cluster, which on a mixed cluster belonged to nobody.
-            bundle = facts.runtime_bundle
-            if bundle is not None:
-                # A runtime container sees only what is mounted into it. With
-                # no mount at all (a machine that reports no model store) the
-                # host path would be handed to Ray as it is and fail there.
-                translated = translate_host_path_to_container(
-                    host_root_path, facts.runtime_mounts or []
+        facts.availability_root_path = None
+        layout: list[str] = []
+        if facts.runtime_bundle is None:
+            # Ray on the host: the engine reads the host path itself.
+            if len(distinct_roots) > 1:
+                layout.append(
+                    "Nodes report different artifact roots "
+                    f"({', '.join(sorted(distinct_roots))}); a single model path cannot be compiled"
                 )
-                if translated:
-                    facts.availability_root_path = translated
-                else:
-                    facts.availability_root_path = None
-                    readiness.blockers.append(
-                        f"Host artifact root {host_root_path} is not mapped under "
-                        f"any container mount in bundle {bundle.bundle_id}"
-                    )
-                    readiness.all_ready = False
-            else:
+            elif readiness.all_ready and host_root_path:
                 facts.availability_root_path = host_root_path
-        else:
-            facts.availability_root_path = None
+        elif node_roots:
+            seen, unmapped = await self._container_roots(session, environment, str(head), node_roots, facts)
+            layout.extend(unmapped)
+            paths = set(seen.values())
+            if len(paths) > 1:
+                where = "; ".join(f"{name}: {path}" for name, path in sorted(seen.items()))
+                layout.append(
+                    "The machines hold the model at different paths inside their runtime containers "
+                    f"({where}), so one model path cannot be given to every copy"
+                )
+            elif readiness.all_ready and paths and not unmapped:
+                facts.availability_root_path = next(iter(paths))
+        if layout:
+            readiness.blockers.extend(layout)
+            readiness.all_ready = False
+            facts.artifact_layout_blockers = layout
 
         return facts
+
+    @staticmethod
+    async def _container_roots(
+        session, environment: InferenceEnvironment, head: str, node_roots: dict[str, str], facts: "_DeploymentFacts",
+    ) -> tuple[dict[str, str], list[str]]:
+        """Each machine's copy as its runtime container sees it, and the copies a container cannot see.
+
+        A machine's path is translated with its own container's mounts: what it
+        was started with (``running_mounts``), else what its runtime would give
+        it now -- the same rule as the head's (``_resolve``). Keyed by the
+        machine's name, for the sentence that names them.
+        """
+        seen: dict[str, str] = {}
+        unmapped: list[str] = []
+        for node_id, root in sorted(node_roots.items()):
+            row, bundle = await node_and_bundle_for(session, node_id, driver="ray", environment=environment)
+            if node_id == head:
+                bundle, mounts = facts.runtime_bundle, facts.runtime_mounts or []
+            else:
+                bundle = bundle or facts.runtime_bundle
+                running = await running_mounts(session, environment, node_id)
+                mounts = running if running is not None else (
+                    default_bundle_registry.mounts_for_node(bundle, row) if bundle is not None else []
+                )
+            name = str(getattr(row, "agent_id", None) or node_id)
+            if name in seen:
+                name = f"{name} ({node_id})"
+            translated = translate_host_path_to_container(root, mounts)
+            if translated:
+                seen[name] = translated.rstrip("/")
+            else:
+                unmapped.append(
+                    f"Host artifact root {root} on machine {name} is not mapped under any container mount"
+                    + (f" in bundle {bundle.bundle_id}" if bundle is not None else "")
+                )
+        return seen, unmapped
 
     async def _copy_to_new_members(self, session, facts: "_DeploymentFacts", node_control) -> None:
         """Send this serving model's files to machines that joined the cluster after it was deployed.
