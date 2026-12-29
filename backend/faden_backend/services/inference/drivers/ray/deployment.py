@@ -50,6 +50,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import posixpath
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -2126,17 +2127,21 @@ class RayDeploymentManager:
             elif readiness.all_ready and host_root_path:
                 facts.availability_root_path = host_root_path
         elif node_roots:
-            seen, unmapped = await self._container_roots(session, environment, str(head), node_roots, facts)
+            seen, unmapped = await self._container_roots(
+                session, environment, str(head), head_row, node_roots, facts,
+            )
             layout.extend(unmapped)
-            paths = set(seen.values())
+            # Compared as normalised paths; compiled as the head's, translated
+            # exactly as before, so a serving model's config hash stays put.
+            paths = {posixpath.normpath(path) for _name, path in seen.values()}
             if len(paths) > 1:
-                where = "; ".join(f"{name}: {path}" for name, path in sorted(seen.items()))
+                where = "; ".join(f"{name}: {path}" for name, path in sorted(seen.values()))
                 layout.append(
                     "The machines hold the model at different paths inside their runtime containers "
                     f"({where}), so one model path cannot be given to every copy"
                 )
             elif readiness.all_ready and paths and not unmapped:
-                facts.availability_root_path = next(iter(paths))
+                facts.availability_root_path = (seen.get(str(head)) or next(iter(seen.values())))[1]
         if layout:
             readiness.blockers.extend(layout)
             readiness.all_ready = False
@@ -2146,33 +2151,43 @@ class RayDeploymentManager:
 
     @staticmethod
     async def _container_roots(
-        session, environment: InferenceEnvironment, head: str, node_roots: dict[str, str], facts: "_DeploymentFacts",
-    ) -> tuple[dict[str, str], list[str]]:
-        """Each machine's copy as its runtime container sees it, and the copies a container cannot see.
+        session,
+        environment: InferenceEnvironment,
+        head: str,
+        head_row: Any,
+        node_roots: dict[str, str],
+        facts: "_DeploymentFacts",
+    ) -> tuple[dict[str, tuple[str, str]], list[str]]:
+        """Each machine's copy as its runtime container sees it, and the copies no container can be shown to see.
 
-        A machine's path is translated with its own container's mounts: what it
-        was started with (``running_mounts``), else what its runtime would give
-        it now -- the same rule as the head's (``_resolve``). Keyed by the
-        machine's name, for the sentence that names them.
+        Keyed by node id: the machine's name, for the sentence that names it,
+        and the path. A machine's path is translated with its own container's
+        mounts: what it was started with (``running_mounts``), else what its
+        runtime would give it now -- the head's rule (``_resolve``).
         """
-        seen: dict[str, str] = {}
+        seen: dict[str, tuple[str, str]] = {}
         unmapped: list[str] = []
         for node_id, root in sorted(node_roots.items()):
-            row, bundle = await node_and_bundle_for(session, node_id, driver="ray", environment=environment)
             if node_id == head:
-                bundle, mounts = facts.runtime_bundle, facts.runtime_mounts or []
+                row, bundle, mounts = head_row, facts.runtime_bundle, facts.runtime_mounts or []
             else:
-                bundle = bundle or facts.runtime_bundle
+                row, bundle = await node_and_bundle_for(session, node_id, driver="ray", environment=environment)
                 running = await running_mounts(session, environment, node_id)
                 mounts = running if running is not None else (
-                    default_bundle_registry.mounts_for_node(bundle, row) if bundle is not None else []
+                    default_bundle_registry.mounts_for_node(bundle, row) if bundle is not None else None
                 )
             name = str(getattr(row, "agent_id", None) or node_id)
-            if name in seen:
-                name = f"{name} ({node_id})"
+            if mounts is None:
+                # A member always has a runtime (the cluster refuses one
+                # without); this is a machine that lost its certification.
+                unmapped.append(
+                    f"Machine {name} holds the model at {root} but has no certified runtime, "
+                    "so the path its container sees is not known"
+                )
+                continue
             translated = translate_host_path_to_container(root, mounts)
             if translated:
-                seen[name] = translated.rstrip("/")
+                seen[node_id] = (name, translated)
             else:
                 unmapped.append(
                     f"Host artifact root {root} on machine {name} is not mapped under any container mount"

@@ -43,6 +43,7 @@ REPO = "org/two-stores"
 
 async def _cluster(
     dbsession: AsyncSession, head_paths: dict[str, str], worker_paths: dict[str, str],
+    *, artifacts: dict[str, Any] | None = None,
 ) -> tuple[InferenceDeployment, InfraNode, InfraNode, LLMModel]:
     cp = InferenceControlPlane(name=f"cp-{uuid.uuid4().hex[:8]}", driver="ray")
     dbsession.add(cp)
@@ -64,7 +65,7 @@ async def _cluster(
         status=EnvironmentStatus.READY.value,
         config_json={
             "runtime_bundle_id": "bundle-dgx-spark-gb10-v1",
-            "artifacts": {"allow_remote_fetch": True},
+            "artifacts": {"allow_remote_fetch": True} if artifacts is None else artifacts,
             "serve_open_listener": True,
         },
     )
@@ -156,8 +157,8 @@ async def test_a_copy_no_container_can_see_names_its_machine(dbsession: AsyncSes
 
 
 @pytest.mark.anyio()
-async def test_one_machine_keeps_the_path_it_had(dbsession: AsyncSession) -> None:
-    """A single machine: the path is translated exactly as before, so no serving model is applied again."""
+async def test_a_machine_still_copying_is_not_a_layout_problem(dbsession: AsyncSession) -> None:
+    """The new machine has no copy yet: the deployment waits for it, with no layout sentence."""
     dep, head, worker, model = await _cluster(
         dbsession, {"model_store": OLD_STORE}, {"model_store": NEW_STORE},
     )
@@ -166,7 +167,9 @@ async def test_one_machine_keeps_the_path_it_had(dbsession: AsyncSession) -> Non
     facts = await _facts(dbsession, dep)
 
     assert facts.artifact_layout_blockers == []
-    assert facts.availability_root_path in (f"/models/{SNAPSHOT}", None)  # None while the new machine has no copy
+    assert not facts.artifact_readiness.all_ready
+    assert facts.availability_root_path is None
+    assert facts.artifact_root_path == f"{OLD_STORE}/{SNAPSHOT}"
 
 
 @pytest.mark.anyio()
@@ -191,3 +194,98 @@ async def test_the_reason_is_the_phase_message_and_nothing_is_applied(dbsession:
     assert observation["reason"] == "artifact_layout"
     assert observation["blockers"]
     assert not any(c["command_type"] == NodeCommandType.RUN_SERVE_APP.value for c in fleet.issued)
+
+
+@pytest.mark.anyio()
+async def test_a_server_only_cluster_waits_with_the_reason_rather_than_failing(dbsession: AsyncSession) -> None:
+    """No remote fetch: the layout is no refusal to send the model, and moving a mount fixes it without a new deploy."""
+    dep, head, worker, model = await _cluster(
+        dbsession,
+        {"model_store": "/srv/faden/models", "hf_cache": f"{OLD_STORE}/hub"},
+        {"model_store": NEW_STORE},
+        artifacts={},
+    )
+    await _ready(dbsession, model, head, f"{OLD_STORE}/hub/{SNAPSHOT}")
+    await _ready(dbsession, model, worker, f"{NEW_STORE}/{SNAPSHOT}")
+    await dbsession.commit()
+    fleet = _FakeNodeControlService()
+
+    await RayDeploymentManager().reconcile_deployment(dbsession, dep, node_control=fleet)
+
+    assert dep.phase == DeploymentPhase.PREPARING.value
+    assert (dep.observed_status_json or {})["observation"]["reason"] == "artifact_layout"
+    assert not any(c["command_type"] == NodeCommandType.RUN_SERVE_APP.value for c in fleet.issued)
+
+
+@pytest.mark.anyio()
+async def test_a_machine_without_a_runtime_is_named_not_given_the_heads(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dep, head, worker, model = await _cluster(
+        dbsession, {"model_store": OLD_STORE}, {"model_store": NEW_STORE},
+    )
+    await _ready(dbsession, model, head, f"{OLD_STORE}/{SNAPSHOT}")
+    await _ready(dbsession, model, worker, f"{NEW_STORE}/{SNAPSHOT}")
+    real = deployment_module.node_and_bundle_for
+
+    async def _worker_uncertified(session: Any, node_id: Any, **kw: Any) -> Any:
+        row, bundle = await real(session, node_id, **kw)
+        return (row, None) if str(node_id) == str(worker.id) else (row, bundle)
+
+    monkeypatch.setattr(deployment_module, "node_and_bundle_for", _worker_uncertified)
+
+    facts = await _facts(dbsession, dep)
+
+    assert facts.availability_root_path is None
+    [reason] = facts.artifact_layout_blockers
+    assert f"Machine {worker.agent_id} holds the model at {NEW_STORE}/{SNAPSHOT}" in reason
+    assert "no certified runtime" in reason
+
+
+@pytest.mark.anyio()
+async def test_ray_on_the_host_still_compares_the_host_folders(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a runtime container the engine reads the host path itself: those must agree."""
+    dep, head, worker, model = await _cluster(
+        dbsession, {"model_store": OLD_STORE}, {"model_store": NEW_STORE},
+    )
+    await _ready(dbsession, model, head, f"{OLD_STORE}/{SNAPSHOT}")
+    await _ready(dbsession, model, worker, f"{NEW_STORE}/{SNAPSHOT}")
+    real = deployment_module.node_and_bundle_for
+
+    async def _no_bundle(session: Any, node_id: Any, **kw: Any) -> Any:
+        row, _bundle = await real(session, node_id, **kw)
+        return row, None
+
+    monkeypatch.setattr(deployment_module, "node_and_bundle_for", _no_bundle)
+
+    facts = await _facts(dbsession, dep)
+
+    assert facts.runtime_bundle is None
+    assert facts.availability_root_path is None
+    [reason] = facts.artifact_layout_blockers
+    assert reason.startswith("Nodes report different artifact roots")
+
+
+@pytest.mark.anyio()
+async def test_ray_on_the_host_with_one_folder_loads_from_it(
+    dbsession: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dep, head, worker, model = await _cluster(
+        dbsession, {"model_store": OLD_STORE}, {"model_store": OLD_STORE},
+    )
+    await _ready(dbsession, model, head, f"{OLD_STORE}/{SNAPSHOT}")
+    await _ready(dbsession, model, worker, f"{OLD_STORE}/{SNAPSHOT}")
+    real = deployment_module.node_and_bundle_for
+
+    async def _no_bundle(session: Any, node_id: Any, **kw: Any) -> Any:
+        row, _bundle = await real(session, node_id, **kw)
+        return row, None
+
+    monkeypatch.setattr(deployment_module, "node_and_bundle_for", _no_bundle)
+
+    facts = await _facts(dbsession, dep)
+
+    assert facts.artifact_layout_blockers == []
+    assert facts.availability_root_path == f"{OLD_STORE}/{SNAPSHOT}"
