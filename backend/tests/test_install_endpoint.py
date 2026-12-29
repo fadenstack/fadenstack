@@ -948,7 +948,8 @@ def _outside_darwin(script: str) -> str:
 #: a deliberate change to the Linux installer updates this digest with it.
 #: Since node agent 0.3.2: AGENT_VERSION="0.3.2" is the one line that differs.
 #: Since 0.7.4.1: the join runs where the service runs (TestTheJoinRunsWhereTheServiceRuns).
-LINUX_SCRIPT_SHA256 = "58e6525062611fcf4d8a60855d75d0c78cdc3a47d5c82cd6b7e0386a2faa0450"
+#: Since node agent 0.3.3 (0.7.5): AGENT_VERSION="0.3.3" is the one line that differs.
+LINUX_SCRIPT_SHA256 = "8497afb15a9f4daca957d50ac3c7391fad665f0913f1d1365df30a34d48f328f"
 
 
 def test_the_linux_script_is_unchanged_by_the_mac_work() -> None:
