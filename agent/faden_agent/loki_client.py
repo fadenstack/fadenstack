@@ -52,6 +52,12 @@ class LokiClient:
     PUSH_PATH = "/loki/api/v1/push"
     #: How long a backend that offered no push path is left alone before it is asked again.
     MOVE_RETRY_SEC = 300.0
+    #: Lines older than this are left out of a push. Loki refuses an entry older than its
+    #: ``reject_old_samples_max_age`` (a week by default, which shared/loki/local-config.yaml keeps), and with it
+    #: the whole push. The shippers move their positions only when a push is taken (``log_cursors``), so one such
+    #: line -- a machine switched off for longer, a position left by an earlier install -- held the shipping back
+    #: for good. An hour under the week leaves room for a clock that runs behind the server's.
+    MAX_AGE_SEC = 7 * 24 * 3600 - 3600
 
     def __init__(
         self,
@@ -136,12 +142,23 @@ class LokiClient:
             log.warning("Loki refused a push to its address; logs now go through the backend.")
             return True
 
+    def _recent(self, stamps_ns: list[int]) -> list[bool]:
+        """Which of *stamps_ns* Loki still takes (:attr:`MAX_AGE_SEC`); the others are logged once per push as left out."""
+        oldest = time.time_ns() - self.MAX_AGE_SEC * 1_000_000_000
+        keep = [ts >= oldest for ts in stamps_ns]
+        if not all(keep):
+            log.info("Left out %d log lines older than a week: Loki takes none that old.", keep.count(False))
+        return keep
+
     async def push(self, entries: list[LogEntry]) -> bool:
         """Push *entries* under the client's labels; True when Loki took them.
 
         Nothing is kept here: a caller whose push was refused reads the same
         entries again from its source on the next pass (``log_cursors``).
+        Lines Loki would refuse as too old are left out, so a push of only
+        those counts as taken and the caller's position moves past them.
         """
+        entries = [e for e, ok in zip(entries, self._recent([e.timestamp_ns for e in entries]), strict=True) if ok]
         if not entries:
             return True
 
@@ -185,8 +202,10 @@ class LokiClient:
 
         Unlike :meth:`add` + :meth:`flush` which use the client's
         static labels, this sends a one-shot push with the given
-        labels — useful for container-specific log streams.
+        labels — useful for container-specific log streams. Lines Loki would
+        refuse as too old are left out, as in :meth:`push`.
         """
+        entries = [e for e, ok in zip(entries, self._recent([ts for ts, _ in entries]), strict=True) if ok]
         if not entries:
             return True
 

@@ -8,6 +8,7 @@ day they were reinstalled that way.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 import httpx
@@ -158,9 +159,9 @@ async def test_pushes_through_the_backend_carry_the_credential_and_follow_its_ad
     creds = ["cred-1"]
     loki = LokiClient(loki_url="/api/node-files/logs", labels={"job": "node-agent", "host": "192.0.2.49"},
                       http=backend, credential=lambda: creds[0])
-    assert await loki.push([LogEntry(timestamp_ns=1, line="hello", level="info")])
+    assert await loki.push([LogEntry(timestamp_ns=time.time_ns(), line="hello", level="info")])
     creds[0] = "cred-2"  # rotated: the next push carries the new one
-    assert await loki.push_streams(labels={"container": "c"}, entries=[(2, "x")])
+    assert await loki.push_streams(labels={"container": "c"}, entries=[(time.time_ns(), "x")])
     await loki.close()  # the backend's client is not the Loki client's to close
     assert not backend.is_closed
     assert [str(r.url) for r in seen] == ["https://192.0.2.61/api/node-files/logs/loki/api/v1/push"] * 2
@@ -221,8 +222,8 @@ async def test_a_refused_straight_push_goes_through_the_backend_from_then_on() -
     from faden_agent.log_collector import LogEntry
 
     loki, straight, through, asked = _refusing_loki(["/api/node-files/logs"])
-    assert await loki.push([LogEntry(timestamp_ns=1, line="hello", level="info")])
-    assert await loki.push_streams(labels={"container": "c"}, entries=[(2, "x")])
+    assert await loki.push([LogEntry(timestamp_ns=time.time_ns(), line="hello", level="info")])
+    assert await loki.push_streams(labels={"container": "c"}, entries=[(time.time_ns(), "x")])
 
     assert len(straight) == 1 and asked == [1], "asked once, then the backend's path is kept"
     assert [str(r.url) for r in through] == ["https://192.0.2.61/api/node-files/logs/loki/api/v1/push"] * 2
@@ -235,7 +236,7 @@ async def test_a_backend_without_a_push_path_is_not_asked_at_every_push() -> Non
     from faden_agent.log_collector import LogEntry
 
     loki, straight, through, asked = _refusing_loki([None])
-    entry = LogEntry(timestamp_ns=1, line="hello", level="info")
+    entry = LogEntry(timestamp_ns=time.time_ns(), line="hello", level="info")
     assert not await loki.push([entry])
     assert not await loki.push([entry]), "refused again; the entries stay where they are read from"
     assert asked == [1] and through == [] and len(straight) == 2
@@ -247,7 +248,7 @@ async def test_pushes_refused_at_the_same_time_ask_the_backend_once() -> None:
     from faden_agent.log_collector import LogEntry
 
     loki, _straight, through, asked = _refusing_loki(["/api/node-files/logs"])
-    entry = LogEntry(timestamp_ns=1, line="hello", level="info")
+    entry = LogEntry(timestamp_ns=time.time_ns(), line="hello", level="info")
     results = await asyncio.gather(*(loki.push([entry]) for _ in range(4)))
     assert all(results) and asked == [1] and len(through) == 4
     await loki.close()
@@ -272,7 +273,7 @@ async def test_a_client_given_its_http_is_not_taken_for_one_already_moved() -> N
                                 transport=httpx.MockTransport(lambda r: (through.append(r), httpx.Response(204))[1]))
     loki = LokiClient(loki_url="http://192.0.2.61:3100", labels={"job": "node-agent"}, http=given,
                       backend_sink=sink, backend_http=backend, backend_credential=lambda: "cred-1")
-    assert await loki.push([LogEntry(timestamp_ns=1, line="hello", level="info")])
+    assert await loki.push([LogEntry(timestamp_ns=time.time_ns(), line="hello", level="info")])
     assert asked == [1] and len(straight) == 1 and len(through) == 1
     await loki.close()
     assert not given.is_closed, "the caller's client is the caller's to close"
