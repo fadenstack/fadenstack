@@ -182,10 +182,11 @@ pro Host. Jeder Beitritt ersetzt die Liste. Geben Sie also jedes Mal alle zusät
 `--caller` oder eine erneut ausgeführte Installationszeile entfernt alle zusätzlichen Aufrufer. Stoppen Sie vorher die
 Bereitstellungen, wie die Warnung oben sagt.
 
-Ab Agent-Version 0.3.3 hat die Engine auf dem Mac selbst keinen Netzwerk-Port. Sie antwortet auf einem Unix-Socket in
-einem Ordner, den nur das Konto des Agenten öffnen kann. Andere Konten auf diesem Mac, Container und Webseiten erreichen
-das Modell darüber nicht. Ein Administrator des Macs kann weiterhin das Konto des Agenten annehmen und das Modell direkt
-nutzen. Solche Anfragen umgehen die Anmeldung am Gateway, seine Richtlinien, Limits,
+Ab Agent-Version 0.3.3 nimmt die Engine Anfragen an das Modell nur über einen Unix-Socket an. Der Socket liegt in einem
+Ordner, den nur das Konto des Agenten öffnen kann. Andere Konten auf diesem Mac, Container und Webseiten erreichen das
+Modell darüber nicht. Die Engine öffnet außerdem TCP-Ports auf 127.0.0.1 für die internen Gloo-Gruppen von PyTorch. Über
+diese Ports laufen keine Anfragen an das Modell. Ein Administrator des Macs kann weiterhin das Konto des Agenten annehmen
+und das Modell direkt nutzen. Solche Anfragen umgehen die Anmeldung am Gateway, seine Richtlinien, Limits,
 [Prüfungen zur KI-Kennzeichnung und Belege](../administer/content-marking.md) und fehlen im Anfrageprotokoll und in den
 Zahlen unter **Nutzung**. Machen Sie nur die Personen zu Administratoren dieses Macs, die ihn verwalten.
 

@@ -164,11 +164,12 @@ Prometheus of your own needs it as the bearer token in `authorization`. To add c
 list, so give every extra caller each time. A join without `--caller`, or running the install line again, removes all
 extra callers. Stop the deployments first, as the warning above says.
 
-From agent version 0.3.3, the engine has no network port on the Mac itself. It answers on a Unix socket in a folder that
+From agent version 0.3.3, the engine takes requests for the model only on a Unix socket. The socket is in a folder that
 only the agent's account can open. Other accounts on that Mac, containers and web pages cannot use it to reach the
-model. An administrator of the Mac can still become the agent's account and use the model directly. Such requests
-bypass the gateway's sign-in, policies, limits, [AI-marking checks and receipts](../administer/content-marking.md),
-and the request log and **Usage** figures miss them. Make only the people who manage that Mac its administrators.
+model. The engine also opens TCP ports on 127.0.0.1 for PyTorch's internal Gloo groups. They serve no model requests. An
+administrator of the Mac can still become the agent's account and use the model directly. Such requests bypass the
+gateway's sign-in, policies, limits, [AI-marking checks and receipts](../administer/content-marking.md), and the request
+log and **Usage** figures miss them. Make only the people who manage that Mac its administrators.
 
 For a Mac mini as an always-on node (FileVault, power settings, network, model store), see
 [Serve models on a Mac](../administer/serve-on-a-mac.md#a-mac-mini-as-a-dedicated-node).
