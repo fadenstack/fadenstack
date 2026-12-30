@@ -649,7 +649,10 @@ def denied_result(name: str, message: str, *, unchecked: bool = False) -> str:
 
 
 def _text_and_end(event: str) -> tuple[str, bool]:
-    """The answer text in one SSE event, and whether it carries a finish_reason."""
+    """The answer text in one SSE event, and whether it carries a finish_reason.
+
+    Reasoning and a refusal are answer text too: held and checked like the answer (ASVS 5.0 V2.2.1).
+    """
     data = next((line[6:] for line in event.split("\n") if line.startswith("data: ")), None)
     if data is None or data == "[DONE]":
         return "", False
@@ -659,7 +662,10 @@ def _text_and_end(event: str) -> tuple[str, bool]:
         return "", False
     text, ended = [], False
     for choice in body.get("choices") or [] if isinstance(body, dict) else []:
-        text.append((choice.get("delta") or {}).get("content") or "")
+        delta = choice.get("delta") or {}
+        reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+        for said in (reasoning, delta.get("refusal"), delta.get("content")):
+            text.append(said if isinstance(said, str) else "")
         ended = ended or bool(choice.get("finish_reason"))
     return "".join(text), ended
 

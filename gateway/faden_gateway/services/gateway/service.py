@@ -684,18 +684,22 @@ def _parts_text(content: list[Any]) -> str:
 
 
 def _choice_text(choice: Any) -> str:
-    """The text of one choice of a whole answer: a string, or the text of its text parts."""
+    """The text of one choice of a whole answer: its reasoning, a refusal and the answer itself.
+
+    The answer is a string or text parts, joined as written: a space between parts would split a word a check
+    looks for.
+    """
     message = choice.get("message") if isinstance(choice, dict) else None
-    content = message.get("content") if isinstance(message, dict) else None
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
+    if not isinstance(message, dict):
         return ""
-    # Joined as written: a space between parts would split a word a check looks for.
-    return "".join(
-        p["text"] for p in content
-        if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
-    )
+    content = message.get("content")
+    if isinstance(content, list):
+        content = "".join(
+            p["text"] for p in content
+            if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
+        )
+    said = (message.get("reasoning_content") or message.get("reasoning"), message.get("refusal"), content)
+    return "\n\n".join(t for t in said if isinstance(t, str) and t)
 
 
 def _emptied(payload: dict[str, Any]) -> dict[str, Any]:
@@ -5131,6 +5135,18 @@ class GatewayService:
             message = choices[0].get("message") if choices else None
             if not message or not message.get("tool_calls"):
                 break
+            if gov.output_window(req.checks) and _choice_text(choices[0]):
+                # The text the model writes beside its calls is answer text too: checked before a call
+                # runs or the round reaches the client in its event. Refused, the round is the answer,
+                # emptied (ASVS 5.0 V2.2.1).
+                checked = await self._check_whole_answer(
+                    req, result.payload, auth=auth, request_id=request_id,
+                )
+                if req.blocked_output:
+                    result = UpstreamResult(
+                        status_code=result.status_code, payload=checked, headers=dict(result.headers),
+                    )
+                    break
             # Each call its own id before anything is keyed by it (tool_stream.assign_ids); changed in place,
             # so a round handed to the client carries the same ids.
             req.assigned_call_ids |= assign_ids(message["tool_calls"])
