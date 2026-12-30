@@ -321,6 +321,41 @@ async def test_a_refused_whole_answer_is_a_200_with_content_filter_the_openai_cl
     await http.aclose()
 
 
+class _TraceRecorder(_Observability):
+    def __init__(self) -> None:
+        super().__init__()
+        self.outputs: list[Any] = []
+
+    def record_success(self, *_: object, **kwargs: object) -> None:
+        self.outputs.append(kwargs.get("output_payload"))
+
+
+@pytest.mark.anyio
+async def test_a_refused_whole_answer_reaches_the_trace_emptied_never_as_the_model_wrote_it(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A trace with a content privacy mode keeps the answer it is given: it gets the refused one emptied."""
+    sid = await _setup(fastapi_app, db_session)
+    trace = _TraceRecorder()
+    fastapi_app.state.gateway_observability = trace
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    _Model(monkeypatch, _say("It is BLUEBIRD."), _say("It is the blue one."))
+    ask = {"model": ALIAS, "session_id": str(sid)}
+
+    r = await client.post("/v1/chat/completions", headers=_headers(),
+                          json={**ask, "messages": [{"role": "user", "content": "What is the code name?"}]})
+    assert r.status_code == 200 and r.json()["choices"][0]["finish_reason"] == "content_filter"
+    refused = trace.outputs[-1]
+    assert "BLUEBIRD" not in json.dumps(refused), "the refused text stays out of the trace"
+    assert refused["choices"][0]["message"]["content"] == ""
+    assert refused["choices"][0]["finish_reason"] == "content_filter"
+
+    await client.post("/v1/chat/completions", headers=_headers(),
+                      json={**ask, "messages": [{"role": "user", "content": "And the colour?"}]})
+    allowed = trace.outputs[-1]
+    assert allowed["choices"][0]["message"]["content"] == "It is the blue one.", "an allowed answer is traced as before"
+
+
 # -- tools ------------------------------------------------------------------------------------
 
 

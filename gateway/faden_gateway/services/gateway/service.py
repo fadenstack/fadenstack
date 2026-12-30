@@ -2144,7 +2144,12 @@ class GatewayService:
                     completion_tokens=usage_completion,
                     total_tokens=usage_total,
                     provider_instance_id=req.instance_id,
-                    output_payload=_image_trace(result.payload) if images is not None else result.payload,
+                    # A refused answer: the trace gets it as the client did, emptied, never the refused text
+                    # (only its keyed fingerprint is kept, in the decision record). ASVS 5.0 V16.2.5.
+                    output_payload=(
+                        response_payload if req.blocked_output
+                        else _image_trace(result.payload) if images is not None else result.payload
+                    ),
                 )
             # Persist assistant response in session
             await self._persist_assistant_response(
