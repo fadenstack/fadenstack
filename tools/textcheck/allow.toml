@@ -266,3 +266,239 @@ reason = "Third-party licence and copyright texts, copied word for word; they ke
 rule = "disclaimer-wording"
 path = "runtime-image/mac/third-party/**"
 reason = "Third-party licence and copyright texts, copied word for word; they keep their own disclaimer."
+
+# 0.7.5 Help and UI lines changed since v0.7.4.1, each checked against the code (30 Dec 2026).
+
+[[allow]]
+rule = "absolute-words"
+path = "backend/i18n/de/common.json"
+text = '"reboot_never": "Nie von selbst"'
+reason = "The agent reboots by itself only with policy 'if_required' (agent/faden_agent/system_updater.py:702-713); fwupdmgr runs with --no-reboot-check (system_updater.py:89)."
+
+[[allow]]
+rule = "absolute-words"
+path = "backend/i18n/en/common.json"
+text = '"reboot_never": "Never by itself"'
+reason = "The agent reboots by itself only with policy 'if_required' (agent/faden_agent/system_updater.py:702-713); fwupdmgr runs with --no-reboot-check (system_updater.py:89)."
+
+[[allow]]
+rule = "free-claims"
+path = "backend/i18n/en/common.json"
+text = "accelerator's memory is free"
+reason = "'Free' means unused memory, not a price (frontend/app/components/hosting/HostModelDialog.tsx:278)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/agents.md"
+text = "counts only, never content"
+reason = "Event counts hold no content (backend/faden_backend/web/api/agents/views.py:875-897); the event schema takes named fields only (gateway/faden_gateway/web/api/v1/agents.py:1078-1083)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/agents.md"
+text = "nur Zahlen, nie Inhalte"
+reason = "Event counts hold no content (backend/faden_backend/web/api/agents/views.py:875-897); the event schema takes named fields only (gateway/faden_gateway/web/api/v1/agents.py:1078-1083)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/agents.md"
+text = "die Version stellt es auf **Nie nachfragen**, und läuft"
+reason = "The label of the approval value 'never' (backend/i18n/de/common.json:4860); it runs read and write tools unasked (gateway/faden_gateway/services/gateway/tool_classes.py:130-131)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/agents.md"
+text = "unless an allow covers it or the version sets it to **Never ask**, and runs"
+reason = "The label of the approval value 'never' (backend/i18n/en/common.json:4858); it runs read and write tools unasked (gateway/faden_gateway/services/gateway/tool_classes.py:130-131)."
+
+[[allow]]
+rule = "competitor-names"
+path = "docs/help/pages/administer/budgets.md"
+text = "OpenAI's client libraries then try again"
+reason = "Technical reference: the clients of the OpenAI-compatible API (gateway/faden_gateway/web/api/v1/views.py:809)."
+
+[[allow]]
+rule = "competitor-names"
+path = "docs/help/pages-de/administer/budgets.md"
+text = "Die Client-Bibliotheken von OpenAI"
+reason = "Technical reference: the clients of the OpenAI-compatible API (gateway/faden_gateway/web/api/v1/views.py:809)."
+
+[[allow]]
+rule = "free-claims"
+path = "docs/help/pages/administer/deployments.md"
+text = "memory that is not free yet"
+reason = "'Free' means unused memory, not a price; such errors are retried (backend/faden_backend/services/inference/drivers/ray/logs.py:56-60)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/policies.md"
+text = "the app asks every time"
+reason = "An admin's Ask first rule is a floor item (gateway/faden_gateway/services/gateway/service.py:1407-1423, :3524); a client that cannot ask is not offered the tool (service.py:3184-3213)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/policies.md"
+text = "fragt die App jedes Mal"
+reason = "The German of the English line: service.py:1407-1423, :3524 (floor item), :3184-3213 (not offered)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/policies.md"
+text = "such as **Always ask**"
+reason = "The label of the approval value 'always' (backend/i18n/en/common.json:4860); no allow lifts it (gateway/faden_gateway/services/gateway/tool_classes.py:545)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/policies.md"
+text = "etwa mit **Immer nachfragen**"
+reason = "The label of the approval value 'always' (backend/i18n/de/common.json:4862); no allow lifts it (gateway/faden_gateway/services/gateway/tool_classes.py:545)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/policies.md"
+text = "An allow never offers a tool"
+reason = "An allow only turns a question into a run, never a hidden tool (gateway/faden_gateway/services/gateway/tool_classes.py:541-549); deny wins (governance.py:224-233)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/policies.md"
+text = "Eine Erlaubnis bietet nie ein Tool an"
+reason = "The German of the English line: tool_classes.py:541-549 and governance.py:224-233 in gateway/faden_gateway/services/gateway/."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/policies.md"
+text = "set to **Never ask** in the agent's"
+reason = "The label of the approval value 'never' (backend/i18n/en/common.json:4858); it skips the question for read and write tools (gateway/faden_gateway/services/gateway/tool_classes.py:130-131)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/policies.md"
+text = "auf **Nie nachfragen** steht"
+reason = "The label of the approval value 'never' (backend/i18n/de/common.json:4860); gateway/faden_gateway/services/gateway/tool_classes.py:130-131."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/usage.md"
+text = "but never by hour"
+reason = "Unhiding by hour is refused (backend/faden_backend/web/api/admin/usage/views.py:241-246)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/usage.md"
+text = "nie pro Stunde"
+reason = "The German of the English line: backend/faden_backend/web/api/admin/usage/views.py:241-246."
+
+[[allow]]
+rule = "free-claims"
+path = "docs/help/pages/administer/serve-on-a-mac.md"
+text = "To free the space"
+reason = "A verb (make disk space free), not a price (docs/help/pages/administer/serve-on-a-mac.md:107)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/operate/backups.md"
+text = "never the keys. A restore puts it back"
+reason = "Only fingerprints are recorded, never values (cli/src/faden_cli/core/key_record.py:9-11, :70-72)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/operate/backups.md"
+text = "nie die Schlüssel selbst"
+reason = "Only fingerprints are recorded, never values (cli/src/faden_cli/core/key_record.py:9-11, :70-72)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/operate/backups.md"
+text = "never the key itself"
+reason = "Only fingerprints are recorded, never values (cli/src/faden_cli/core/key_record.py:9-11, :70-72)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/operate/backups.md"
+text = "Namen und Fingerabdruck"
+reason = "Only fingerprints are recorded, never values (cli/src/faden_cli/core/key_record.py:9-11, :70-72)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/operate/backups.md"
+text = "It never replaces an existing file"
+reason = "--output refuses an existing path and creates the file with O_EXCL (cli/src/faden_cli/commands/backup.py:354, core/private_files.py:64-69)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/operate/backups.md"
+text = "ersetzt der Befehl nie"
+reason = "--output refuses an existing path and creates the file with O_EXCL (cli/src/faden_cli/commands/backup.py:354, core/private_files.py:64-69)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/operate/backups.md"
+text = "saved, never"
+reason = "The audit event holds who, the backup, line names and whether saved, no values (cli/src/faden_cli/commands/backup.py:378-385)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/operate/backups.md"
+text = "nie einen Wert"
+reason = "The audit event holds who, the backup, line names and whether saved, no values (cli/src/faden_cli/commands/backup.py:378-385)."
+
+[[allow]]
+rule = "free-claims"
+path = "docs/help/pages/operate/backups.md"
+text = "checks the free space"
+reason = "'Free space' means unused disk space (docs/help/pages/operate/backups.md:316)."
+
+[[allow]]
+rule = "free-claims"
+path = "docs/help/pages/operate/clusters.md"
+text = "with a free GPU share"
+reason = "'Free' means an unused GPU share, not a price (docs/help/pages/operate/clusters.md:175)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/operate/installing.md"
+text = "never the keys. Readable by you only"
+reason = "Only fingerprints are recorded, never values (cli/src/faden_cli/core/key_record.py:9-11, :70-72)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/operate/installing.md"
+text = "nie die Schlüssel selbst. Nur für Sie"
+reason = "Only fingerprints are recorded, never values (cli/src/faden_cli/core/key_record.py:9-11, :70-72)."
+
+[[allow]]
+rule = "free-claims"
+path = "docs/help/pages/operate/rotating-keys.md"
+text = "Free disk space or fix"
+reason = "A verb (free disk space), an instruction, not a price (docs/help/pages/operate/rotating-keys.md:110)."
+
+[[allow]]
+rule = "free-claims"
+path = "docs/help/pages-de/operate/troubleshooting.md"
+text = "No provider instance has free capacity"
+reason = "A quoted error message and capacity, not a price (gateway/faden_gateway/services/gateway/routing.py:43)."
+
+[[allow]]
+rule = "free-claims"
+path = "docs/help/pages/operate/troubleshooting.md"
+text = "has free capacity for the requested model"
+reason = "A quoted error message and capacity, not a price (gateway/faden_gateway/services/gateway/routing.py:43)."
+
+[[allow]]
+rule = "competitor-names"
+path = "docs/help/pages/operate/troubleshooting.md"
+text = "OpenAI's client libraries then try again"
+reason = "Technical reference to client libraries of the OpenAI-compatible API (gateway/faden_gateway/web/application.py:123, web/api/v1/views.py:809)."
+
+[[allow]]
+rule = "competitor-names"
+path = "docs/help/pages-de/operate/troubleshooting.md"
+text = "Die Client-Bibliotheken von OpenAI"
+reason = "Technical reference to client libraries of the OpenAI-compatible API (gateway/faden_gateway/web/application.py:123, web/api/v1/views.py:809)."
+
+[[allow]]
+rule = "free-claims"
+path = "docs/help/pages/operate/upgrading.md"
+text = "**Free disk space.**"
+reason = "A requirement for unused disk space, not a price (docs/help/pages/operate/upgrading.md:105)."
