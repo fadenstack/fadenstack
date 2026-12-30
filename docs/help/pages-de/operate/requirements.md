@@ -13,7 +13,7 @@ Modellen, die sie ausführt.
 | CPU-Befehle | | AVX2, für die PII-Prüfung auf der CPU ([siehe unten](#the-cpu-and-the-pii-check)) |
 | Arbeitsspeicher, Kerndienste | 8 GB | 12 GB |
 | Arbeitsspeicher, mit mehrsprachigem PII, MCP und Skills | 12 GB | 16 GB |
-| Speicherplatz, mit den Runtime-Images für beide Maschinenarten (Standard) | 150 GB | 250 GB, zuzüglich der Größe der Modelle, die Sie bereitstellen wollen |
+| Speicherplatz, mit den Runtime-Images für beide Maschinenarten (Standard) | 180 GB | 250 GB, zuzüglich der Größe der Modelle, die Sie bereitstellen wollen |
 | Speicherplatz, nur mit den Runtime-Images für x86_64-Maschinen | 70 GB | 120 GB, zuzüglich der Größe der Modelle, die Sie bereitstellen wollen |
 | GPU | keine | keine |
 
@@ -79,18 +79,18 @@ die Einstellung, die die Prozessorfunktionen des Hosts durchreicht.
 | Was | Größe | Nötig |
 |---|---|---|
 | Images der Dienste | etwa 17 GB | immer |
-| Runtime-Images, x86_64-Maschinen | etwa 29 GB (zwei Images mit je etwa 14,5 GB) | wenn Sie x86_64-GPU-Maschinen hinzufügen |
-| Runtime-Images, Maschinen vom Typ NVIDIA DGX Spark | etwa 68 GB (zwei Images mit 35 und 33 GB) | wenn Sie DGX-Spark-Maschinen hinzufügen |
+| Runtime-Images, x86_64-Maschinen | etwa 44 GB (drei Images mit je etwa 14,5 GB) | wenn Sie x86_64-GPU-Maschinen hinzufügen |
+| Runtime-Images, Maschinen vom Typ NVIDIA DGX Spark | etwa 104 GB (drei Images mit 33 bis 35 GB) | wenn Sie DGX-Spark-Maschinen hinzufügen |
 | Modellspeicher | die Modelle, die Sie bereitstellen | immer |
 | Datenbank | wächst mit dem Chatverlauf | immer |
 | Trace-Speicher | wächst mit den Traces | wenn Tracing eingeschaltet ist |
 
 Der Server hält die Runtime-Images jeder Maschinenart vor, weil die Maschinen sie vom Server herunterladen, nicht
-aus dem Internet. Ein Release legt zwei pro Maschinenart fest: das aktuelle und das vorige, für Cluster, die noch
-nicht gewechselt haben. `faden deploy` lädt sie für beide Maschinenarten herunter, wenn Sie nichts anderes
-angeben, zusammen etwa 97 GB zusätzlich zu den Images der Dienste. Wenn Sie nur x86_64-Maschinen haben,
-installieren Sie mit `faden deploy --runtime-images x86_64`, um die für DGX Spark auszulassen;
-`faden runtime-images --check` zeigt, was der Server vorhält.
+aus dem Internet. Ein Release legt drei pro Maschinenart fest: das Standard-Image und zwei ältere. Ohne weitere
+Angabe lädt `faden deploy` sie für beide Maschinenarten herunter, zusammen etwa 148 GB zusätzlich zu den Images der
+Dienste. Haben Sie nur eine Maschinenart, installieren Sie mit `faden deploy --runtime-images x86_64`
+oder `--runtime-images aarch64`. Die Runtime-Images brauchen dann etwa 44 GB für x86_64 oder etwa 104 GB für DGX
+Spark. `faden runtime-images --check` zeigt, was der Server vorhält.
 
 !!! warning "Die Standard-Aufteilung der Festplatte bei Ubuntu Server"
     Auf einer großen Festplatte gibt das Installationsprogramm von Ubuntu Server dem Root-Dateisystem ein
@@ -110,7 +110,7 @@ ab (siehe [Sicherungen](backups.md)).
 | GPU | Nur NVIDIA, mit funktionierendem Treiber: `nvidia-smi` muss Ihre Karte anzeigen |
 | Container | Docker oder Podman, laufend und nutzbar für den Benutzer, unter dem der Agent läuft, mit Zugriff auf die GPU (bei Docker: das NVIDIA Container Toolkit) |
 | Dienstverwaltung | systemd: Der Agent läuft als Systemdienst oder, wenn er ohne `sudo` installiert wurde, als Benutzerdienst |
-| Speicherplatz | Etwa 15 GB für das Runtime-Image plus Platz für die Modelle, die die Maschine ausführt; ein Wechsel der Runtime braucht, solange er läuft, Platz für ein zweites Image |
+| Speicherplatz | Etwa 15 GB für das Runtime-Image auf x86_64 oder 35 GB auf einer DGX Spark, plus Platz für die Modelle, die die Maschine ausführt. Ein Wechsel der Runtime braucht, solange er läuft, Platz für ein zweites Image |
 | Netzwerk | Die Maschine muss den HTTPS-Port des Servers erreichen. Der Server muss den Modell-Port der Maschine erreichen. Maschinen in einem Cluster müssen einander erreichen. Siehe [Netzwerk und Ports](network.md) |
 
 Zwei Maschinenarten werden unterstützt, jede mit eigenem Runtime-Image:
@@ -139,7 +139,7 @@ Cluster, ob es auf einen Teil eines Beschleunigers passt, auf einen ganzen, vert
 
 | Wer | Erreicht | Wann |
 |---|---|---|
-| Server | Container-Registries (`ghcr.io`, Docker Hub und die anderen, aus denen die Images stammen) | bei Installation und Upgrade |
+| Server | Container-Registries: `ghcr.io`, Docker Hub, `nvcr.io` (NGC von NVIDIA) und die anderen, aus denen die Images stammen | bei Installation und Upgrade, und wenn ein Administrator ein Image herunterlädt: mit **Image herunterladen** beim Einrichten einer Runtime, auf der Seite **Images** oder mit `faden runtime-images` |
 | Server | `fadenstack.com`: die signierten Listen der Releases und der Apps | einmal am Tag, und `faden`, wenn es läuft, höchstens einmal am Tag, um Administratoren über neue Releases zu informieren; über die Installation wird nichts gesendet (siehe [Wie Sie von einem neuen Release erfahren](upgrading.md#how-you-hear-about-a-new-release)) |
 | Server | Hugging Face | beim Herunterladen von Modellen |
 | Server | `recipes.vllm.ai`: die von vLLM empfohlenen Einstellungen für ein Modell | wenn der Modell-Marktplatz Einstellungen für ein Modell vorschlägt |
@@ -148,11 +148,12 @@ Cluster, ob es auf einen Teil eines Beschleunigers passt, auf einen ganzen, vert
 | Server | GitHub | um seine eigene Kopie der Agent-Builds zu prüfen, falls er eine vorhält |
 | GPU-Maschinen | GitHub (die Releases des Projekts) | beim Installieren oder Aktualisieren des Agenten, sofern der Server die Agent-Builds nicht vorhält |
 | GPU-Maschinen | Hugging Face | nur in einem Cluster, der so eingestellt ist, dass seine Maschinen Modelle selbst herunterladen |
+| GPU-Maschinen | Die Container-Registry des Images einer Runtime | nur für eine Runtime, die ihr Image selbst holt. In der Konsole ist das eine mit der Modellquelle **Von Hugging Face herunterladen**. Über die API auch eine ohne festgelegte Image-Quelle |
 | GPU-Maschinen | `usage-stats.ray.io`: die Nutzungsstatistik von Ray | einmal pro Stunde, nur von einem Cluster, der vor Release 0.7.3 gestartet wurde (siehe unten) |
 
-Alles andere, was eine Maschine braucht – das Runtime-Image und die Modelle –, kommt vom Server. Eine Maschine
-ohne Internetzugang funktioniert, solange der Server die Agent-Builds vorhält; siehe
-[Maschinen ohne Internetzugang](machines.md#machines-without-internet-access).
+Abgesehen von diesen Zeilen bekommt eine Maschine das Runtime-Image und die Modelle vom Server. Eine Maschine ohne
+Internetzugang funktioniert, wenn der Server die Agent-Builds vorhält und nichts auf der Maschine aus dem Internet
+holt. Siehe [Maschinen ohne Internetzugang](machines.md#machines-without-internet-access).
 
 Ray, die Komponente, die die Modelle auf den GPU-Maschinen ausführt, kann eine Nutzungsstatistik an
 `usage-stats.ray.io` senden. Ab Release 0.7.3 schaltet Fadenstack sie beim Start eines Clusters ab.

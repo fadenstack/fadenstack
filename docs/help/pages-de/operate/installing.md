@@ -116,6 +116,13 @@ Um Modelle auf dem Host des Servers auszuführen, installieren Sie mit `faden de
 installiert einen Node-Agent auf diesem Host und verbindet ihn mit dem Server. Hat der Host außer Loopback keine
 eigene Netzwerkadresse, ergänzen Sie `--local-node-advertise-host <address>`.
 
+Unter Windows können Server und Maschine in einer WSL-Distribution im gespiegelten Netzwerkmodus (mirrored) laufen.
+Ist auf diesem PC auch Docker Desktop installiert, wird `faden deploy --local-node` beim Beitritt der Maschine
+abgelehnt. Die Meldung beginnt mit „The address is this server's own host, or no address this server accepts“.
+Docker Desktop schreibt die LAN-Adresse des PCs in die Hosts-Datei von Windows, und der Server zählt diese Adresse
+dann als seine eigene. Geben Sie mit `--local-node-advertise-host` eine andere Adresse des PCs an, zum Beispiel seine
+VPN-Adresse.
+
 Der Server markiert diese Maschine als seine eigene. Die Karte
 [Speicher für Modelle neben dem Server](clusters.md#memory-for-models-beside-the-server) ihres Clusters zeigt sie als
 „Automatisch erkannt“.

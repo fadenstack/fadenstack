@@ -12,7 +12,7 @@ runs and the people using them; a GPU machine is sized by the models it runs.
 | CPU instructions | | AVX2, for the PII check on the CPU ([below](#the-cpu-and-the-pii-check)) |
 | Memory, core services | 8 GB | 12 GB |
 | Memory, with the multilingual PII, MCP and skills modules | 12 GB | 16 GB |
-| Disk, with the runtime images for both kinds of machine (the default) | 150 GB | 250 GB, plus the size of the models you intend to host |
+| Disk, with the runtime images for both kinds of machine (the default) | 180 GB | 250 GB, plus the size of the models you intend to host |
 | Disk, with the runtime images for x86_64 machines only | 70 GB | 120 GB, plus the size of the models you intend to host |
 | GPU | none | none |
 
@@ -74,17 +74,18 @@ different processors; on other hypervisors, the setting that passes the host's p
 | What | Size | Needed when |
 |---|---|---|
 | Service images | about 17 GB | always |
-| Runtime images, x86_64 machines | about 29 GB (two images of about 14.5 GB) | you add x86_64 GPU machines |
-| Runtime images, NVIDIA DGX Spark machines | about 68 GB (two images of 35 and 33 GB) | you add DGX Spark machines |
+| Runtime images, x86_64 machines | about 44 GB (three images of about 14.5 GB) | you add x86_64 GPU machines |
+| Runtime images, NVIDIA DGX Spark machines | about 104 GB (three images of 33 to 35 GB) | you add DGX Spark machines |
 | Model store | the models you host | always |
 | Database | grows with chat history | always |
 | Trace store | grows with traces | tracing is on |
 
-The server keeps the runtime images for each kind of machine, because the machines download them from the
-server, not from the internet. A release pins two per kind of machine: the current one and the one before it, for
-clusters not switched yet. `faden deploy` pulls them for both kinds unless you say otherwise, about 97 GB on top
-of the service images. If you only have x86_64 machines, install with `faden deploy --runtime-images x86_64` to
-skip the DGX Spark ones; `faden runtime-images --check` shows what the server holds.
+The server keeps the runtime images for each kind of machine, because the machines download them from the server,
+not from the internet. A release pins three per kind of machine: the default and two older ones. By default,
+`faden deploy` pulls them for both kinds, about 148 GB on top of the service images. With one kind of
+machine only, install with `faden deploy --runtime-images x86_64` or `--runtime-images aarch64`. The runtime images
+then take about 44 GB for x86_64 or about 104 GB for DGX Spark. `faden runtime-images --check` shows what the server
+holds.
 
 !!! warning "Ubuntu Server's default disk layout"
     On a large disk, Ubuntu Server's installer gives the root file system a logical volume of about 100 GB and
@@ -102,7 +103,7 @@ Backups land on the same disk by default; leave room for them, or send them else
 | GPU | NVIDIA only, with a working driver: `nvidia-smi` must print your card |
 | Containers | Docker or Podman, running, and usable by the user the agent runs as, with access to the GPU (for Docker, the NVIDIA Container Toolkit) |
 | Service manager | systemd: the agent runs as a system service, or as a user service when installed without `sudo` |
-| Disk | about 15 GB for the runtime image, plus room for the models it runs; a runtime switch needs room for a second image while it runs |
+| Disk | about 15 GB for the runtime image on x86_64 or 35 GB on a DGX Spark, plus room for the models it runs. A runtime switch needs room for a second image while it runs |
 | Network | Reach the server's HTTPS port. The server must reach the machine's model port. Machines in one cluster must reach each other. See [Network and ports](network.md) |
 
 Two kinds of machine are supported, each with its own runtime image:
@@ -129,7 +130,7 @@ a share of one accelerator, on one, across several, or not at all (see [Models](
 
 | Who | Reaches | When |
 |---|---|---|
-| Server | Container registries (`ghcr.io`, Docker Hub and the others the images come from) | installing and upgrading |
+| Server | Container registries: `ghcr.io`, Docker Hub, `nvcr.io` (NVIDIA's NGC) and the others the images come from | installing and upgrading, and when an administrator pulls an image: **Pull Image** when setting up a runtime, the **Images** page, or `faden runtime-images` |
 | Server | `fadenstack.com`: the signed lists of releases and apps | once a day, and `faden` when it runs, at most once a day, to tell administrators about new releases; nothing about the installation is sent (see [How you hear about a new release](upgrading.md#how-you-hear-about-a-new-release)) |
 | Server | Hugging Face | downloading models |
 | Server | `recipes.vllm.ai`: vLLM's recommended settings for a model | when the model marketplace suggests a model's settings |
@@ -138,10 +139,11 @@ a share of one accelerator, on one, across several, or not at all (see [Models](
 | Server | GitHub | to check its own copy of the agent builds, if it holds one |
 | GPU machines | GitHub (the project's releases) | installing or updating the agent, unless the server holds the agent builds |
 | GPU machines | Hugging Face | only on a cluster set to let its machines download models themselves |
+| GPU machines | The container registry of a runtime's image | only for a runtime that fetches its image itself. In the console, that is one with the model source **Download from Hugging Face**. Through the API, also one with no image source set |
 | GPU machines | `usage-stats.ray.io`: Ray's usage statistics | once an hour, only from a cluster that was started before release 0.7.3 (below) |
 
-Everything else a machine needs, the runtime image and the models, comes from the server. A machine without
-internet access works as long as the server holds the agent builds; see
+Apart from these rows, a machine gets the runtime image and the models from the server. A machine without internet
+access works if the server holds the agent builds and nothing on the machine fetches from the internet. See
 [Machines without internet access](machines.md#machines-without-internet-access).
 
 Ray, the component that runs the models on the GPU machines, can send usage statistics to `usage-stats.ray.io`.

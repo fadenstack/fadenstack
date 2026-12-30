@@ -109,6 +109,12 @@ To run models on the server's host, install with `faden deploy --local-node`. It
 and joins it to the server. If the host has no network address of its own besides loopback, add
 `--local-node-advertise-host <address>`.
 
+On Windows, the server and the machine can run in one WSL distribution with mirrored networking. If Docker Desktop is
+also installed on that PC, `faden deploy --local-node` is refused when the machine joins. The message starts with "The
+address is this server's own host, or no address this server accepts". Docker Desktop writes the PC's LAN address
+into the Windows hosts file, and the server then counts that address as its own. Add `--local-node-advertise-host`
+with another address of the PC, for example its VPN address.
+
 The server marks this machine as its own. Its cluster's card
 [Memory for models beside the server](clusters.md#memory-for-models-beside-the-server) shows it as "Found
 automatically".
