@@ -72,7 +72,7 @@ A deployment's page says in one line what it is doing. The ones you will meet:
 | The cluster was restarted: applying the model again; its copies are starting. | The cluster was repaired; the model loads again | Wait |
 | A start failed: … Ray is trying again. | The engine failed to start; the reason is its own | Read the reason; if it is a setting, change it |
 | A start failed. Ray is trying again. | An error was found, but not from the engine's start, for example a chat request's error | Select **Show the errors** and read it |
-| Start failed: … Not tried again: this error comes back on every attempt. | The engine's start fails every time, and no copy of this version has served yet. The deployment reads **Failed** and stops retrying | Change what the reason names (for example the engine settings), and it is applied again |
+| Start failed: … Not tried again: this error comes back on every attempt. | The engine's start failed with an error the server does not try again. It retries only out of memory, CUDA or NCCL errors, timeouts and connection errors. No copy of this version has served yet, so the deployment reads **Failed** and stops retrying | Change what the reason names (for example the engine settings), and it is applied again |
 | Port … is already in use on this machine by another program; publish this model on another port. | The model's port is taken on the machine | Free the port, or publish the model on another |
 
 The most common start failures are a model that does not fit in the GPU's memory, and a number format the card

@@ -112,8 +112,10 @@ without it nobody reads one, whether they hold the backup disk or administer thi
 of it.
 
 `faden deploy` makes the key. `faden upgrade` makes it too when the install has none, before its backup, so the
-backup an upgrade takes is always encrypted (also with `--no-backup`: the key is still made). Someone at the terminal
-is asked **Show the recovery key now, to keep it off this server?**
+backup an upgrade takes is encrypted. With `--no-backup`, the key is still made. There is one exception, only on a
+damaged install. If the backup key is missing but the recovery key is still on the server, `faden upgrade` makes no
+key. Its backup is then not encrypted. Someone at the terminal is asked **Show the recovery key now, to keep it off this
+server?**
 
 - **Yes** shows the recovery key once and checks two groups of it, as `faden backup key create` does (below).
 - **No**, or `-y`, leaves the recovery key on the server, in `~/fadenstack/backup-recovery-key.txt`, readable by the
@@ -368,9 +370,10 @@ needs and changes nothing.
     A restore replaces the current databases. Everything done since the backup is lost: chats, users, settings,
     machines approved since.
 
-For an install made from the published images, a restore that puts back the backup's `.env` also records the
-backup's release as the release the install runs (it says **Release: <x>, as the backup's .env pins it**). `faden
-upgrade` with a newer `faden` then upgrades it again.
+A restore can record the backup's release as the release the install runs. It does so for an install made from the
+published images, when it puts back the backup's `.env` and the services come back healthy. It then prints
+`.env: restored (release X)` or `.env: restored, with its key record (release X)`, where X is that release.
+With a newer `faden`, `faden upgrade` then upgrades it again.
 
 | You see | What it means |
 |---|---|

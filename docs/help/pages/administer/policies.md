@@ -260,8 +260,9 @@ then reaches that server's tools too. Name them exactly, or give the server a ne
 
 **Agents → Governance → Tool classes** says what tools do, by pattern: **read**, **write**, **destructive**,
 or **As its MCP server says** (trust what the tool's MCP server declares about itself). **Reaches outside**
-marks a tool that reaches outside the organisation: below **Auto** a call to it asks, a read tool's too, and the person
-can allow it for that chat only, not always, since what it is given leaves the organisation.
+marks a tool that reaches outside the organisation: below **Auto** a call to it asks, a read tool's too. The question
+asks the app not to offer an "always" answer, since what the tool is given leaves the organisation. The app decides: the
+console chat offers only yes or no, and apps on a Fadenstack SDK before 0.3.0 ignore the request.
 This question is skipped for a read or write tool set to **Never ask** in the agent's **Host tools**. To make
 such a tool ask, add an **Ask first** [tool rule](#tool-rules) for it. **Auto** runs it as its
 class says. A tool nobody classifies is unclassified. An agent's own
@@ -292,8 +293,8 @@ tools** class it.
 
 | Tool | Class | Reaches the model where the agent allows |
 |---|---|---|
-| `find_tool` | read | always |
-| `read_result` (reads back an earlier tool result of the chat) | read | always |
+| `find_tool` | read | always, except in tool mode **Off** or under a **Deny** rule |
+| `read_result` (reads back an earlier tool result of the chat) | read | always, except in tool mode **Off** or under a **Deny** rule |
 | `load_skill`, `read_skill_resource` (the person's own skills) | read | **Local skills** |
 | `web_search` | read, reaches outside: asks below **Auto**, unless an allow covers it | **Local MCP servers** |
 | `run_skill_script` | | never: skill scripts stay off |

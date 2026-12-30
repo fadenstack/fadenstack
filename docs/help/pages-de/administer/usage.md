@@ -156,9 +156,10 @@ die einer Person unter anderem Namen.
 
 ### Welche Tage zählen {#which-days-count}
 
-Die Seite **Nutzung** zählt nur abgeschlossene Tage. Ein Tag ist etwa zwei Tage nach seinem Ende abgeschlossen;
-heute und gestern stehen also nie schon auf der Seite. Ein abgeschlossener Tag behält seine Zahlen, auch wenn ein
-Eintrag verspätet eintrifft. Zeilen, Monate und Stunden werden pro Tag ermittelt und dann zusammengezählt.
+Die Seite **Nutzung** zählt nur abgeschlossene Tage. Ein Tag ist etwa zwei Tage nach seinem Ende abgeschlossen,
+heute und gestern stehen also noch nicht auf der Seite. **Trotzdem zeigen** ist die Ausnahme: Es zeigt die laufenden
+Tageswerte, auch nicht abgeschlossene Tage. Ein abgeschlossener Tag behält seine Zahlen, auch wenn ein Eintrag verspätet
+eintrifft. Zeilen, Monate und Stunden werden pro Tag ermittelt und dann zusammengezählt.
 
 Die Seite sagt, wie viele Tage des Zeitraums sie ausgelassen hat, je Grund:
 
@@ -315,7 +316,7 @@ zeigt, wie viele es waren („Anfragen ohne Preis“), damit Sie wissen, dass di
 | Sie sehen | Was Sie tun |
 |---|---|
 | Die Zahlen sind leer | Im Zeitraum gibt es keine Anfragen, oder das Gateway kann sein Protokoll nicht schreiben. Senden Sie eine Nachricht im Chat, warten Sie ein paar Minuten und aktualisieren Sie dann die Seite. |
-| Eine Anfrage von eben fehlt unter **Nutzung** oder **Meine Nutzung** | **Meine Nutzung** fasst das Anfrageprotokoll alle paar Minuten zusammen: Aktualisieren Sie etwas später. **Nutzung** zählt einen Tag etwa zwei Tage nach seinem Ende; heute und gestern stehen also nie schon dort. |
+| Eine Anfrage von eben fehlt unter **Nutzung** oder **Meine Nutzung** | **Meine Nutzung** fasst das Anfrageprotokoll alle paar Minuten zusammen: Aktualisieren Sie etwas später. **Nutzung** zählt einen Tag etwa zwei Tage nach seinem Ende. Heute und gestern stehen also noch nicht dort, außer bei **Trotzdem zeigen**. |
 | Auf **Nutzung** lautet eine Zeile **Weniger als 5 Personen**, oder ein Tag zeigt keine Zahlen | Weniger als fünf Personen haben diesen Agenten, dieses Modell, diesen Provider oder diesen Tag genutzt: Ihre Zahlen werden absichtlich zusammengefasst (siehe [Die Mindestgruppengröße](#the-minimum-group-size)). Ein Tag kann auch noch nicht abgeschlossen sein, um eine Änderung der Zeitzone liegen oder älter als die Aufbewahrungszeit der Tageswerte sein. Die Seite sagt, wie viele Tage jeder Grund ausgelassen hat. |
 | Die Kosten zeigen „Keine“ oder wirken zu niedrig | Die verwendeten Modelle haben keinen Preis. Legen Sie ihn wie oben beschrieben fest. |
 | Benutzer erhalten eine Meldung über das Limit der Instanz | Ein Limit für die ganze Instanz ist erreicht. Erhöhen Sie es unter **Einstellungen → Nutzung und Datenschutz** oder warten Sie, bis es neu beginnt: in der nächsten Minute oder, beim Tageslimit, um Mitternacht. |

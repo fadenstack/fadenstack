@@ -116,8 +116,11 @@ also von allein. Nur der **Wiederherstellungsschlüssel** öffnet eine Sicherung
 wer die Sicherungsplatte hat noch wer diesen Server verwaltet. Fadenstack bewahrt keine Kopie davon auf.
 
 `faden deploy` legt den Schlüssel an. `faden upgrade` legt ihn auch an, wenn die Installation keinen hat, vor seiner
-Sicherung, sodass die Sicherung eines Upgrades immer verschlüsselt ist (auch mit `--no-backup`: Der Schlüssel wird
-trotzdem angelegt). Wer am Terminal sitzt, wird gefragt: **Show the recovery key now, to keep it off this server?**
+Sicherung, sodass die Sicherung eines Upgrades verschlüsselt ist. Mit `--no-backup` wird der Schlüssel trotzdem
+angelegt. Es gibt eine Ausnahme, nur bei einer beschädigten Installation. Fehlt der Sicherungsschlüssel, liegt
+der Wiederherstellungsschlüssel aber noch auf dem Server, legt `faden upgrade` keinen Schlüssel an. Seine Sicherung
+ist dann nicht verschlüsselt. Wer am Terminal sitzt, wird gefragt: **Show the recovery key now, to keep it off this
+server?**
 
 - **Ja** zeigt den Wiederherstellungsschlüssel einmal und prüft zwei Gruppen davon, wie es `faden backup key create`
   tut (siehe unten).
@@ -404,9 +407,11 @@ neben der Installation. Sonst nennt die Wiederherstellung, wie viel sie braucht,
     Eine Wiederherstellung ersetzt die aktuellen Datenbanken. Alles, was seit der Sicherung geschehen ist, geht
     verloren: Chats, Benutzer, Einstellungen, seitdem genehmigte Maschinen.
 
-Bei einer Installation aus den veröffentlichten Images vermerkt eine Wiederherstellung, die die `.env` der Sicherung
-zurücklegt, außerdem das Release der Sicherung als das Release, das die Installation ausführt (sie meldet **Release:
-<x>, as the backup's .env pins it**). `faden upgrade` mit einem neueren `faden` aktualisiert sie dann erneut.
+Eine Wiederherstellung kann das Release der Sicherung als das Release vermerken, das die Installation ausführt. Das
+tut sie bei einer Installation aus den veröffentlichten Images, wenn sie die `.env` der Sicherung zurücklegt und die
+Dienste danach gesund sind. Sie meldet dann `.env: restored (release X)` oder
+`.env: restored, with its key record (release X)`, wobei X dieses Release ist. Mit einem neueren `faden` aktualisiert
+`faden upgrade` sie dann erneut.
 
 | Sie sehen | Was es bedeutet |
 |---|---|

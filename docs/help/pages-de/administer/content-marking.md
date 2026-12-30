@@ -131,8 +131,8 @@ Antworten über ihren Beleg gefunden.
     Mit dem Text-Wasserzeichen ist die Wortwahl des Modells an den Schlüssel gebunden, sodass genau dieselbe
     Anfrage genau dieselbe Antwort bekäme. Fadenstack variiert deshalb jede Anfrage an ein Modell mit
     Wasserzeichen unsichtbar: Ein neuer Versuch bringt eine neue Antwort, wie ohne Wasserzeichen, und eine Anfrage
-    mit `seed` bekommt für denselben Seed dieselbe Antwort. Mehrere Antworten auf eine Anfrage (`n`) gibt es nur
-    ohne Streaming.
+    mit `seed` bekommt für denselben Seed dieselbe Antwort. Mehrere Antworten auf eine Anfrage (`n`) gibt es nur ohne
+    Streaming. Solange ein Modul die Antworten prüft, wird eine Chat-Anfrage mit `n` über 1 mit Fehler 400 abgelehnt.
 
 ## Die Runtime entscheidet {#the-runtime-decides}
 

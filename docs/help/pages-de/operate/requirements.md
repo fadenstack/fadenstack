@@ -115,9 +115,13 @@ ab (siehe [Sicherungen](backups.md)).
 
 Zwei Maschinenarten werden unterstützt, jede mit eigenem Runtime-Image:
 
-- **x86_64-Maschinen mit NVIDIA-GPUs**, von der Turing-Generation bis Blackwell. Ihr Runtime-Image ist noch
-  nicht zertifiziert: Die Karte **Laufzeit** des Clusters zeigt **Nicht zertifiziert**.
+- **x86_64-Maschinen mit NVIDIA-GPUs**, von der Turing-Generation bis Blackwell. Die Karte **Laufzeit** des Clusters
+  zeigt **Zertifiziert** für die beiden Images mit vLLM 0.31.0 und **Nicht zertifiziert** für das ältere mit
+  vLLM 0.26.0.
 - **NVIDIA DGX Spark** (GB10, aarch64).
+
+Bei den x86_64-Images heißt **Zertifiziert**, dass das Image den eigenen Runtime-Test von Fadenstack mit 12 Prüfungen
+auf einer TITAN RTX (einer Turing-GPU) bestanden hat. Es ist kein Zertifikat einer anderen Stelle.
 
 Andere Maschinen werden nicht unterstützt.
 

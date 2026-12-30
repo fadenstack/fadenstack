@@ -108,9 +108,12 @@ Backups land on the same disk by default; leave room for them, or send them else
 
 Two kinds of machine are supported, each with its own runtime image:
 
-- **x86_64 machines with NVIDIA GPUs**, from the Turing generation to Blackwell. Their runtime image is not
-  certified yet: the cluster's **Runtime** card says **Not certified**.
+- **x86_64 machines with NVIDIA GPUs**, from the Turing generation to Blackwell. The cluster's **Runtime** card shows
+  **Certified** for the two images with vLLM 0.31.0, and **Not certified** for the older one with vLLM 0.26.0.
 - **NVIDIA DGX Spark** (GB10, aarch64).
+
+For the x86_64 images, **Certified** means that the image passed Fadenstack's own runtime test, 12 checks, on one
+TITAN RTX (a Turing GPU). It is not a certificate from anyone else.
 
 Other machines are not supported.
 
