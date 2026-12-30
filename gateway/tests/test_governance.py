@@ -35,7 +35,7 @@ from faden_gateway.db.models.gateway import (
 from faden_gateway.services.extensions import load_plugin, registry
 from faden_gateway.services.gateway import governance as gov
 from faden_gateway.services.gateway import tool_classes
-from faden_gateway.services.gateway.llm_adapter import LLMAdapter
+from faden_gateway.services.gateway.llm_adapter import CompletionResult, LLMAdapter
 from faden_gateway.services.gateway.service import ToolModeCheck
 from faden_gateway.settings import settings
 from tests.test_gateway_knowledge_tools import (
@@ -349,11 +349,95 @@ async def test_a_refused_whole_answer_reaches_the_trace_emptied_never_as_the_mod
     assert "BLUEBIRD" not in json.dumps(refused), "the refused text stays out of the trace"
     assert refused["choices"][0]["message"]["content"] == ""
     assert refused["choices"][0]["finish_reason"] == "content_filter"
+    assert refused["id"] == "c" and "faden" not in refused, "the model's payload, emptied: not the client's copy"
 
     await client.post("/v1/chat/completions", headers=_headers(),
                       json={**ask, "messages": [{"role": "user", "content": "And the colour?"}]})
     allowed = trace.outputs[-1]
     assert allowed["choices"][0]["message"]["content"] == "It is the blue one.", "an allowed answer is traced as before"
+
+
+def _model_says(monkeypatch: pytest.MonkeyPatch, *messages: dict[str, Any]) -> list[dict[str, Any]]:
+    """The model answers with these choices; returns what it was sent."""
+    sent: list[dict[str, Any]] = []
+
+    async def completion(self: LLMAdapter, **kwargs: Any) -> Any:
+        sent.append(kwargs["payload"])
+        return CompletionResult(status_code=200, payload={
+            "id": "c", "object": "chat.completion", "model": ALIAS,
+            "choices": [{"index": i, "message": m, "finish_reason": "stop"} for i, m in enumerate(messages)],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+        })
+
+    monkeypatch.setattr(LLMAdapter, "completion", completion)
+    return sent
+
+
+@pytest.mark.anyio
+async def test_more_than_one_answer_is_refused_while_answers_are_checked_and_no_model_is_asked(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sid = await _setup(fastapi_app, db_session)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    sent = _model_says(monkeypatch, {"role": "assistant", "content": "It is BLUEBIRD."})
+    for stream in (False, True):
+        r = await client.post("/v1/chat/completions", headers=_headers(), json={
+            "model": ALIAS, "session_id": str(sid), "n": 2, "stream": stream,
+            "messages": [{"role": "user", "content": "What is the code name?"}],
+        })
+        assert r.status_code == 400, r.text
+        error = r.json()["error"]
+        assert (error["code"], error["param"]) == ("unsupported_parameter", "n")
+    assert sent == [], "refused before any model is asked"
+    assert await _messages(db_session, sid) == [], "and before anything is stored"
+
+
+@pytest.mark.anyio
+async def test_more_than_one_answer_is_still_allowed_without_an_answer_check(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _setup(fastapi_app, db_session)
+    sent = _model_says(monkeypatch, {"role": "assistant", "content": "One."}, {"role": "assistant", "content": "Two."})
+    r = await client.post("/v1/chat/completions", headers=_headers(), json={
+        "model": ALIAS, "n": 2, "messages": [{"role": "user", "content": "Count."}],
+    })
+    assert r.status_code == 200 and [c["message"]["content"] for c in r.json()["choices"]] == ["One.", "Two."]
+    assert sent[0]["n"] == 2
+
+
+@pytest.mark.anyio
+async def test_every_choice_a_model_returns_is_checked_and_a_refusal_empties_them_all(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A model that returns two choices unasked: the second is read too, and nothing of either leaves."""
+    await _setup(fastapi_app, db_session)
+    trace = _TraceRecorder()
+    fastapi_app.state.gateway_observability = trace
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    _model_says(monkeypatch, {"role": "assistant", "content": "I cannot say."},
+             {"role": "assistant", "content": "It is BLUEBIRD."})
+    r = await client.post("/v1/chat/completions", headers=_headers(), json={
+        "model": ALIAS, "messages": [{"role": "user", "content": "What is the code name?"}],
+    })
+    assert r.status_code == 200 and "BLUEBIRD" not in r.text
+    assert [(c["message"]["content"], c["finish_reason"]) for c in r.json()["choices"]] == [("", "content_filter")] * 2
+    assert "BLUEBIRD" not in json.dumps(trace.outputs[-1]) and "cannot say" not in json.dumps(trace.outputs[-1])
+
+
+@pytest.mark.anyio
+async def test_an_answer_in_text_parts_is_checked_like_a_string(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sid = await _setup(fastapi_app, db_session)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    _model_says(monkeypatch, {"role": "assistant", "content": [{"type": "text", "text": "It is BLUEBIRD."}]})
+    r = await client.post("/v1/chat/completions", headers=_headers(), json={
+        "model": ALIAS, "session_id": str(sid), "messages": [{"role": "user", "content": "What is the code name?"}],
+    })
+    assert r.status_code == 200 and "BLUEBIRD" not in r.text
+    assert r.json()["choices"][0]["finish_reason"] == "content_filter"
+    _user, reply = await _messages(db_session, sid)
+    assert (reply.status, reply.content) == ("blocked_output", "")
 
 
 # -- tools ------------------------------------------------------------------------------------

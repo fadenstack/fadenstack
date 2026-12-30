@@ -683,6 +683,24 @@ def _parts_text(content: list[Any]) -> str:
     )
 
 
+def _choice_text(choice: Any) -> str:
+    """The text of one choice of a whole answer: a string, or the text of its text parts."""
+    message = choice.get("message") if isinstance(choice, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None
+    if isinstance(content, str):
+        return content
+    return _parts_text(content) if isinstance(content, list) else ""
+
+
+def _emptied(payload: dict[str, Any]) -> dict[str, Any]:
+    """A refused whole answer as it leaves: every choice empty, ``content_filter``."""
+    choices = payload.get("choices") or []
+    return {**payload, "choices": [
+        {**c, "message": {"role": "assistant", "content": ""}, "finish_reason": "content_filter"}
+        for c in choices if isinstance(c, dict)
+    ]}
+
+
 def _last_user_text(payload: dict[str, Any]) -> str:
     """The text of the last user message: what RAG and skills look up."""
     for msg in reversed(payload.get("messages") or []):
@@ -2144,10 +2162,11 @@ class GatewayService:
                     completion_tokens=usage_completion,
                     total_tokens=usage_total,
                     provider_instance_id=req.instance_id,
-                    # A refused answer: the trace gets it as the client did, emptied, never the refused text
-                    # (only its keyed fingerprint is kept, in the decision record). ASVS 5.0 V16.2.5.
+                    # A refused answer: the trace gets the model's payload emptied, never the refused
+                    # text (only its keyed fingerprint is kept, in the decision record), and no restored
+                    # PII. ASVS 5.0 V16.2.5.
                     output_payload=(
-                        response_payload if req.blocked_output
+                        _emptied(result.payload) if req.blocked_output and isinstance(result.payload, dict)
                         else _image_trace(result.payload) if images is not None else result.payload
                     ),
                 )
@@ -3780,9 +3799,9 @@ class GatewayService:
     ) -> Any:
         """A whole answer an output check refuses: empty, ``content_filter``, ``faden.governance``."""
         choices = (payload or {}).get("choices") or [] if isinstance(payload, dict) else []
-        message = choices[0].get("message") or {} if choices else {}
-        text = message.get("content")
-        if not isinstance(text, str) or not text:
+        # Every choice, and an answer in text parts too: what is not read is not checked (ASVS 5.0 V2.2.1).
+        text = "\n\n".join(t for t in (_choice_text(c) for c in choices) if t)
+        if not text:
             return payload
         ctx = self._context(req, auth, request_id, gov.GovernanceStage.OUTPUT, text=text)
         verdict = await gov.decide(req.checks, ctx)
@@ -3796,8 +3815,7 @@ class GatewayService:
             verdict, outcome="response_blocked", stage=gov.GovernanceStage.OUTPUT, decision_id=decision_id,
             request_id=request_id, session_id=req.session_id,
         )
-        blocked = {**choices[0], "message": {"role": "assistant", "content": ""}, "finish_reason": "content_filter"}
-        return {**payload, "choices": [blocked, *choices[1:]], "faden": {**(payload.get("faden") or {}), "governance": found}}
+        return {**_emptied(payload), "faden": {**(payload.get("faden") or {}), "governance": found}}
 
     async def _mark_turn(self, req: _Prepared, status: str) -> None:
         """Set the status of the user's messages this request stored (``failed``: left out of context)."""
@@ -3898,6 +3916,17 @@ class GatewayService:
             picture_check.checked(client_media, req.picture_room)
             # Before anything is stored or sent: a refused prompt leaves no text.
             req.checks = await self._governance_checks(auth)
+            if gov.output_window(req.checks) and payload.get("n", 1) not in (None, 1):
+                # Answers are checked one at a time: more than one per request would leave the others
+                # unchecked, or mix their streamed pieces (ASVS 5.0 V2.2.1, closed by default).
+                raise GatewayError(
+                    status_code=400,
+                    message="This installation checks answers, so a request may ask for one answer only: "
+                            "leave n out or set it to 1.",
+                    error_type="invalid_request_error",
+                    code="unsupported_parameter",
+                    param="n",
+                )
             if req.checks:
                 # A check a module installed may ask another service: no pooled connection meanwhile.
                 await self._release_request_connection()
