@@ -47,7 +47,15 @@ from tests.test_gateway_knowledge_tools import (
     _say,
     _tool_names,
 )
-from tests.test_gateway_pipeline_combined import ALIAS, TEST_JWT_SECRET, _Observability, _seed, _token
+from tests.test_gateway_pipeline_combined import (
+    ALIAS,
+    TEST_JWT_SECRET,
+    _install_pii,
+    _Observability,
+    _pii,
+    _seed,
+    _token,
+)
 
 EVENTS = {"X-Faden-Events": "ag-ui"}
 SECRET = "the merger code is BLUEBIRD"
@@ -442,6 +450,22 @@ async def test_an_answer_in_text_parts_is_checked_like_a_string(
     assert (reply.status, reply.content) == ("blocked_output", "")
 
 
+@pytest.mark.anyio
+async def test_text_parts_are_also_checked_joined_with_spaces_as_the_history_keeps_them(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _setup(fastapi_app, db_session)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="is bluebird"))
+    _model_says(monkeypatch, {"role": "assistant", "content": [
+        {"type": "text", "text": "The code is"}, {"type": "text", "text": "BLUEBIRD."},
+    ]})
+    r = await client.post("/v1/chat/completions", headers=_headers(), json={
+        "model": ALIAS, "messages": [{"role": "user", "content": "What is the code name?"}],
+    })
+    assert r.status_code == 200 and "BLUEBIRD" not in r.text
+    assert r.json()["choices"][0]["finish_reason"] == "content_filter"
+
+
 def _round_then_answer(monkeypatch: pytest.MonkeyPatch, said: str, call: dict[str, Any]) -> list[dict[str, Any]]:
     """Round one: text beside a gateway tool call; round two: the answer. Returns what the model was sent."""
     rounds = [{"role": "assistant", "content": said, "tool_calls": [call]}, {"role": "assistant", "content": "On 5 May."}]
@@ -475,6 +499,27 @@ async def test_text_beside_a_gateway_tool_call_is_checked_before_the_call_runs(
     assert r.status_code == 200 and "BLUEBIRD" not in r.text, "not in the answer, not in a round event"
     assert r.json()["choices"][0]["finish_reason"] == "content_filter"
     assert knowledge.searches == [] and len(sent) == 1, "no call ran, no second round"
+    assert r.json()["faden"]["governance"]["outcome"] == "response_blocked", "the client is told why"
+    [decision] = await _decisions(db_session)
+    assert (decision.stage, decision.outcome) == ("output", "block")
+
+
+@pytest.mark.anyio
+async def test_text_beside_a_tool_call_is_checked_with_the_pii_values_put_back(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tokenize mode: the model writes a token, the client would read the value. The check reads the value."""
+    await _seed(db_session, provider=ProviderType.REMOTE_OPENAI, pii=_pii("tokenize_reversible"))
+    fastapi_app.state.gateway_observability = _Observability()
+    _install_pii(monkeypatch)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="alice"))
+    knowledge = _Knowledge(monkeypatch)
+    _round_then_answer(monkeypatch, "Asking about [PERSON_1] now.", _call("knowledge_search", {"query": "x"})[1])
+    r = await client.post("/v1/chat/completions", headers=_headers(**EVENTS), json={
+        "model": ALIAS, "messages": [{"role": "user", "content": "What does Alice lead?"}],
+    })
+    assert r.status_code == 200 and "Asking about" not in r.text, "the round's text stays out of the events"
+    assert r.json()["choices"][0]["finish_reason"] == "content_filter" and knowledge.searches == []
     [decision] = await _decisions(db_session)
     assert (decision.stage, decision.outcome) == ("output", "block")
 

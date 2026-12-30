@@ -686,18 +686,20 @@ def _parts_text(content: list[Any]) -> str:
 def _choice_text(choice: Any) -> str:
     """The text of one choice of a whole answer: its reasoning, a refusal and the answer itself.
 
-    The answer is a string or text parts, joined as written: a space between parts would split a word a check
-    looks for.
+    The answer is a string or text parts. Parts are read joined as written (a space between them would split a
+    word a check looks for) and joined with spaces, as the chat history keeps them.
     """
     message = choice.get("message") if isinstance(choice, dict) else None
     if not isinstance(message, dict):
         return ""
     content = message.get("content")
     if isinstance(content, list):
-        content = "".join(
+        parts = [
             p["text"] for p in content
             if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
-        )
+        ]
+        joined, spaced = "".join(parts), " ".join(parts)
+        content = joined if joined == spaced else f"{joined}\n\n{spaced}"
     said = (message.get("reasoning_content") or message.get("reasoning"), message.get("refusal"), content)
     return "\n\n".join(t for t in said if isinstance(t, str) and t)
 
@@ -2141,7 +2143,8 @@ class GatewayService:
             if req.faden_events and isinstance(response_payload, dict):
                 # Beside the OpenAI fields, which an OpenAI client reads as ever.
                 events = [*_pii_events(req), *req.faden_whole]
-                response_payload = {**response_payload, "faden": {"events": events}}
+                faden = response_payload.get("faden") or {}  # a refused tool round's notice stays
+                response_payload = {**response_payload, "faden": {**faden, "events": events}}
             if endpoint == "/v1/chat/completions" and gov.output_window(req.checks):
                 guard = req.steps.start("guard.output")
                 response_payload = await self._check_whole_answer(
@@ -5139,9 +5142,9 @@ class GatewayService:
                 # The text the model writes beside its calls is answer text too: checked before a call
                 # runs or the round reaches the client in its event. Refused, the round is the answer,
                 # emptied (ASVS 5.0 V2.2.1).
-                checked = await self._check_whole_answer(
-                    req, result.payload, auth=auth, request_id=request_id,
-                )
+                # Read as the client would get it: with the values tokenize mode took out put back.
+                restored = restore_payload(result.payload, req.token_mapping, req.client_tools)
+                checked = await self._check_whole_answer(req, restored, auth=auth, request_id=request_id)
                 if req.blocked_output:
                     result = UpstreamResult(
                         status_code=result.status_code, payload=checked, headers=dict(result.headers),
