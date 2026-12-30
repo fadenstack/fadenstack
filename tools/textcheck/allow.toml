@@ -502,3 +502,53 @@ rule = "free-claims"
 path = "docs/help/pages/operate/upgrading.md"
 text = "**Free disk space.**"
 reason = "A requirement for unused disk space, not a price (docs/help/pages/operate/upgrading.md:105)."
+
+# 0.7.5 Help lines rewritten after the text check (Writer, 30 Dec 2026), each checked against the code.
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/agents.md"
+text = "Runs in every tool mode but **Off**, unless a **Deny** rule"
+reason = "The exception is named: read tools run in every mode but Off (gateway/faden_gateway/services/gateway/tool_classes.py:100-116), a Deny rule or Switch off refuses them (gateway/faden_gateway/services/gateway/governance.py:224-233, service.py:3184-3213); **Never ask** is the label of the approval value 'never' (backend/i18n/en/common.json:4858)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/agents.md"
+text = "Läuft in jedem Tool-Modus außer **Aus**, es sei denn"
+reason = "The exception is named: read tools run in every mode but Off (gateway/faden_gateway/services/gateway/tool_classes.py:100-116), a Deny rule or Switch off refuses them (gateway/faden_gateway/services/gateway/governance.py:224-233, service.py:3184-3213); **Nie nachfragen** is the label of the approval value 'never' (backend/i18n/de/common.json:4860)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/policies.md"
+text = "always, except in tool mode **Off** or under a **Deny** rule"
+reason = "The agent profile always allows it (gateway/faden_gateway/services/gateway/tool_classes.py:308-317); the exceptions are named: Off hides every tool (gateway/faden_gateway/services/gateway/tool_classes.py:101), Deny rules hold it back (gateway/faden_gateway/services/gateway/service.py:3184-3213)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/policies.md"
+text = "immer, außer im Tool-Modus **Aus** oder bei einer Regel **Sperren**"
+reason = "The agent profile always allows it (gateway/faden_gateway/services/gateway/tool_classes.py:308-317); the exceptions are named: Off hides every tool (gateway/faden_gateway/services/gateway/tool_classes.py:101), Deny rules hold it back (gateway/faden_gateway/services/gateway/service.py:3184-3213)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/policies.md"
+text = "asks the app not to offer an \"always\" answer"
+reason = "Names the answer option 'always'; the gateway only asks (openWorld, gateway/faden_gateway/services/gateway/governance.py:569-573) and the sentence says the app decides: console yes/no only (frontend/app/api/chatClient.ts:469-474), SDKs before 0.3.0 ignore it (gateway/faden_gateway/services/gateway/governance.py:600-606)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/policies.md"
+text = "keine Antwort „immer“"
+reason = "Names the answer option 'immer'; the gateway only asks (openWorld, gateway/faden_gateway/services/gateway/governance.py:569-573) and the sentence says the app decides: console yes/no only (frontend/app/api/chatClient.ts:469-474), SDKs before 0.3.0 ignore it (gateway/faden_gateway/services/gateway/governance.py:600-606)."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages/administer/policies.md"
+text = "text itself is never stored: only a keyed fingerprint"
+reason = "Decision record: content_hmac only (gateway/faden_gateway/services/gateway/governance.py:437-459); chat history: the row is emptied, status blocked_output; trace: the model's payload emptied (gateway/faden_gateway/services/gateway/service.py:2169); every choice checked, n>1 refused while answers are checked (gateway/faden_gateway/services/gateway/service.py:686-702, :3818, :3918-3929); a refused streamed window never leaves govern_sse."
+
+[[allow]]
+rule = "absolute-words"
+path = "docs/help/pages-de/administer/policies.md"
+text = "Der abgelehnte Text selbst wird nie gespeichert"
+reason = "Decision record: content_hmac only (gateway/faden_gateway/services/gateway/governance.py:437-459); chat history: the row is emptied, status blocked_output; trace: the model's payload emptied (gateway/faden_gateway/services/gateway/service.py:2169); every choice checked, n>1 refused while answers are checked (gateway/faden_gateway/services/gateway/service.py:686-702, :3818, :3918-3929); a refused streamed window never leaves govern_sse."
