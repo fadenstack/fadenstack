@@ -689,7 +689,13 @@ def _choice_text(choice: Any) -> str:
     content = message.get("content") if isinstance(message, dict) else None
     if isinstance(content, str):
         return content
-    return _parts_text(content) if isinstance(content, list) else ""
+    if not isinstance(content, list):
+        return ""
+    # Joined as written: a space between parts would split a word a check looks for.
+    return "".join(
+        p["text"] for p in content
+        if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
+    )
 
 
 def _emptied(payload: dict[str, Any]) -> dict[str, Any]:

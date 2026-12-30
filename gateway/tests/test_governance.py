@@ -430,11 +430,13 @@ async def test_an_answer_in_text_parts_is_checked_like_a_string(
 ) -> None:
     sid = await _setup(fastapi_app, db_session)
     registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
-    _model_says(monkeypatch, {"role": "assistant", "content": [{"type": "text", "text": "It is BLUEBIRD."}]})
+    _model_says(monkeypatch, {"role": "assistant", "content": [
+        {"type": "text", "text": "It is BLUE"}, {"type": "text", "text": "BIRD."},
+    ]})
     r = await client.post("/v1/chat/completions", headers=_headers(), json={
         "model": ALIAS, "session_id": str(sid), "messages": [{"role": "user", "content": "What is the code name?"}],
     })
-    assert r.status_code == 200 and "BLUEBIRD" not in r.text
+    assert r.status_code == 200 and "BIRD" not in r.text, "parts joined as written: a split word is still found"
     assert r.json()["choices"][0]["finish_reason"] == "content_filter"
     _user, reply = await _messages(db_session, sid)
     assert (reply.status, reply.content) == ("blocked_output", "")
