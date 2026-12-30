@@ -110,9 +110,8 @@ Oder schalten Sie die Prüfung aus: **Updates** zeigt weiterhin, was jeder Teil 
 
 ## Bevor Sie beginnen {#before-you-start}
 
-- **Freier Speicherplatz.** Die neuen Images brauchen einige GB, ein neues Runtime-Image bis zu etwa 15 GB pro
-  Maschinenart, und die Sicherung, die das Upgrade anlegt, braucht Platz für die Datenbanken. Prüfen Sie das mit
-  `df -h`.
+- **Freier Speicherplatz.** Ein neues Runtime-Image braucht bis zu etwa 15 GB für x86_64 und etwa 35 GB für DGX
+  Spark. Die Sicherung des Upgrades braucht Platz für die Datenbanken. Prüfen Sie das mit `df -h`.
 - **Wissen, für welche Installation das Werkzeug eingerichtet ist:** `faden config show` nennt sie
   (`install_dir`).
 - **Einen Zeitpunkt wählen.** Während die Dienste neu starten, sehen die Benutzer eine Wartungsseite.

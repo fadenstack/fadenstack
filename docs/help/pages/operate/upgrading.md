@@ -102,8 +102,8 @@ Or switch the check off: **Updates** still shows what each part of the install r
 
 ## Before you start
 
-- **Free disk space.** The new images need a few GB, a new runtime image up to about 15 GB per kind of machine,
-  and the backup the upgrade takes needs room for the databases. Check with `df -h`.
+- **Free disk space.** A new runtime image takes up to about 15 GB for x86_64 and about 35 GB for DGX Spark. The
+  upgrade's backup needs room for the databases. Check with `df -h`.
 - **Know which install the tool is set up for:** `faden config show` names it (`install_dir`).
 - **Pick a time.** People see a maintenance page while the services restart.
 
