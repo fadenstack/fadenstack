@@ -27,31 +27,32 @@ path = "docs/help/STYLE.md"
 text = "guarantees; what leaves the network"
 reason = "The writers' style guide lists the topics a page may cover; it makes no product claim."
 
-# Core's own term for a runtime image that passed core's tests on that machine type; renamed to "tested" in 0.7.3.
+# Core's own term for a runtime image that passed core's tests on that machine type. Not renamed yet: the console's
+# labels still say "Certified" / "Not certified"; the rename to "tested" is planned for 0.7.6.
 
 [[allow]]
 rule = "certification-claims"
 path = "backend/i18n/en/common.json"
 pattern = '\bcertified\b'
-reason = "Core's own test term for a runtime image (not a third-party certificate); renamed to 'tested' in 0.7.3."
+reason = "Core's own test term for a runtime image (not a third-party certificate); not renamed yet, rename to 'tested' planned for 0.7.6."
 
 [[allow]]
 rule = "certification-claims"
 path = "backend/i18n/de/common.json"
 pattern = '\bzertifiziert\b'
-reason = "Core's own test term for a runtime image (not a third-party certificate); renamed to 'getestet' in 0.7.3."
+reason = "Core's own test term for a runtime image (not a third-party certificate); not renamed yet, rename to 'getestet' planned for 0.7.6."
 
 [[allow]]
 rule = "certification-claims"
 path = "docs/help/pages/operate/*.md"
 pattern = '\bcertified\b'
-reason = "Core's own test term for a runtime image (not a third-party certificate); renamed to 'tested' in 0.7.3."
+reason = "Core's own test term for a runtime image (not a third-party certificate); not renamed yet, rename to 'tested' planned for 0.7.6."
 
 [[allow]]
 rule = "certification-claims"
 path = "docs/help/pages-de/operate/*.md"
 pattern = '\bzertifiziert\b'
-reason = "Core's own test term for a runtime image (not a third-party certificate); renamed to 'getestet' in 0.7.3."
+reason = "Core's own test term for a runtime image (not a third-party certificate); not renamed yet, rename to 'getestet' planned for 0.7.6."
 
 # A TOML array of tables in a code block of the Help's developer README, not a placeholder.
 
@@ -251,3 +252,17 @@ rule = "absolute-words"
 path = "docs/help/pages-de/operate/machines.md"
 text = "Geben Sie also jedes Mal alle"
 reason = "An instruction: each join builds the caller list from the server's host and that join's --caller hosts only and replaces the earlier list (agent __main__.py:1315, :1589-1600)."
+
+# Third-party licence texts in the Mac runtime's licence folder (runtime-image/mac/third-party), copied word for word:
+# they keep their own wording (AGENTS.md: third-party code keeps its licence and notices). The shared exempt set
+# covers third_party/ and licenses/, not this folder's names.
+
+[[allow]]
+rule = "disclaimer-as-is-caps"
+path = "runtime-image/mac/third-party/**"
+reason = "Third-party licence and copyright texts, copied word for word; they keep their own disclaimer."
+
+[[allow]]
+rule = "disclaimer-wording"
+path = "runtime-image/mac/third-party/**"
+reason = "Third-party licence and copyright texts, copied word for word; they keep their own disclaimer."
