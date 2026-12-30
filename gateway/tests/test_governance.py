@@ -35,7 +35,7 @@ from faden_gateway.db.models.gateway import (
 from faden_gateway.services.extensions import load_plugin, registry
 from faden_gateway.services.gateway import governance as gov
 from faden_gateway.services.gateway import tool_classes
-from faden_gateway.services.gateway.llm_adapter import LLMAdapter
+from faden_gateway.services.gateway.llm_adapter import CompletionResult, LLMAdapter
 from faden_gateway.services.gateway.service import ToolModeCheck
 from faden_gateway.settings import settings
 from tests.test_gateway_knowledge_tools import (
@@ -47,7 +47,15 @@ from tests.test_gateway_knowledge_tools import (
     _say,
     _tool_names,
 )
-from tests.test_gateway_pipeline_combined import ALIAS, TEST_JWT_SECRET, _Observability, _seed, _token
+from tests.test_gateway_pipeline_combined import (
+    ALIAS,
+    TEST_JWT_SECRET,
+    _install_pii,
+    _Observability,
+    _pii,
+    _seed,
+    _token,
+)
 
 EVENTS = {"X-Faden-Events": "ag-ui"}
 SECRET = "the merger code is BLUEBIRD"
@@ -319,6 +327,261 @@ async def test_a_refused_whole_answer_is_a_200_with_content_filter_the_openai_cl
     notice = json.loads(raw.http_response.text)["faden"]["governance"]
     assert notice["outcome"] == "response_blocked" and "BLUEBIRD" not in raw.http_response.text
     await http.aclose()
+
+
+class _TraceRecorder(_Observability):
+    def __init__(self) -> None:
+        super().__init__()
+        self.outputs: list[Any] = []
+
+    def record_success(self, *_: object, **kwargs: object) -> None:
+        self.outputs.append(kwargs.get("output_payload"))
+
+
+@pytest.mark.anyio
+async def test_a_refused_whole_answer_reaches_the_trace_emptied_never_as_the_model_wrote_it(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A trace with a content privacy mode keeps the answer it is given: it gets the refused one emptied."""
+    sid = await _setup(fastapi_app, db_session)
+    trace = _TraceRecorder()
+    fastapi_app.state.gateway_observability = trace
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    _Model(monkeypatch, _say("It is BLUEBIRD."), _say("It is the blue one."))
+    ask = {"model": ALIAS, "session_id": str(sid)}
+
+    r = await client.post("/v1/chat/completions", headers=_headers(),
+                          json={**ask, "messages": [{"role": "user", "content": "What is the code name?"}]})
+    assert r.status_code == 200 and r.json()["choices"][0]["finish_reason"] == "content_filter"
+    refused = trace.outputs[-1]
+    assert "BLUEBIRD" not in json.dumps(refused), "the refused text stays out of the trace"
+    assert refused["choices"][0]["message"]["content"] == ""
+    assert refused["choices"][0]["finish_reason"] == "content_filter"
+    assert refused["id"] == "c" and "faden" not in refused, "the model's payload, emptied: not the client's copy"
+
+    await client.post("/v1/chat/completions", headers=_headers(),
+                      json={**ask, "messages": [{"role": "user", "content": "And the colour?"}]})
+    allowed = trace.outputs[-1]
+    assert allowed["choices"][0]["message"]["content"] == "It is the blue one.", "an allowed answer is traced as before"
+
+
+def _model_says(monkeypatch: pytest.MonkeyPatch, *messages: dict[str, Any]) -> list[dict[str, Any]]:
+    """The model answers with these choices; returns what it was sent."""
+    sent: list[dict[str, Any]] = []
+
+    async def completion(self: LLMAdapter, **kwargs: Any) -> Any:
+        sent.append(kwargs["payload"])
+        return CompletionResult(status_code=200, payload={
+            "id": "c", "object": "chat.completion", "model": ALIAS,
+            "choices": [{"index": i, "message": m, "finish_reason": "stop"} for i, m in enumerate(messages)],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+        })
+
+    monkeypatch.setattr(LLMAdapter, "completion", completion)
+    return sent
+
+
+@pytest.mark.anyio
+async def test_more_than_one_answer_is_refused_while_answers_are_checked_and_no_model_is_asked(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sid = await _setup(fastapi_app, db_session)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    sent = _model_says(monkeypatch, {"role": "assistant", "content": "It is BLUEBIRD."})
+    for stream in (False, True):
+        r = await client.post("/v1/chat/completions", headers=_headers(), json={
+            "model": ALIAS, "session_id": str(sid), "n": 2, "stream": stream,
+            "messages": [{"role": "user", "content": "What is the code name?"}],
+        })
+        assert r.status_code == 400, r.text
+        error = r.json()["error"]
+        assert (error["code"], error["param"]) == ("unsupported_parameter", "n")
+    assert sent == [], "refused before any model is asked"
+    assert await _messages(db_session, sid) == [], "and before anything is stored"
+
+
+@pytest.mark.anyio
+async def test_more_than_one_answer_is_still_allowed_without_an_answer_check(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _setup(fastapi_app, db_session)
+    sent = _model_says(monkeypatch, {"role": "assistant", "content": "One."}, {"role": "assistant", "content": "Two."})
+    r = await client.post("/v1/chat/completions", headers=_headers(), json={
+        "model": ALIAS, "n": 2, "messages": [{"role": "user", "content": "Count."}],
+    })
+    assert r.status_code == 200 and [c["message"]["content"] for c in r.json()["choices"]] == ["One.", "Two."]
+    assert sent[0]["n"] == 2
+
+
+@pytest.mark.anyio
+async def test_every_choice_a_model_returns_is_checked_and_a_refusal_empties_them_all(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A model that returns two choices unasked: the second is read too, and nothing of either leaves."""
+    await _setup(fastapi_app, db_session)
+    trace = _TraceRecorder()
+    fastapi_app.state.gateway_observability = trace
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    _model_says(monkeypatch, {"role": "assistant", "content": "I cannot say."},
+             {"role": "assistant", "content": "It is BLUEBIRD."})
+    r = await client.post("/v1/chat/completions", headers=_headers(), json={
+        "model": ALIAS, "messages": [{"role": "user", "content": "What is the code name?"}],
+    })
+    assert r.status_code == 200 and "BLUEBIRD" not in r.text
+    assert [(c["message"]["content"], c["finish_reason"]) for c in r.json()["choices"]] == [("", "content_filter")] * 2
+    assert "BLUEBIRD" not in json.dumps(trace.outputs[-1]) and "cannot say" not in json.dumps(trace.outputs[-1])
+
+
+@pytest.mark.anyio
+async def test_an_answer_in_text_parts_is_checked_like_a_string(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sid = await _setup(fastapi_app, db_session)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    _model_says(monkeypatch, {"role": "assistant", "content": [
+        {"type": "text", "text": "It is BLUE"}, {"type": "text", "text": "BIRD."},
+    ]})
+    r = await client.post("/v1/chat/completions", headers=_headers(), json={
+        "model": ALIAS, "session_id": str(sid), "messages": [{"role": "user", "content": "What is the code name?"}],
+    })
+    assert r.status_code == 200 and "BIRD" not in r.text, "parts joined as written: a split word is still found"
+    assert r.json()["choices"][0]["finish_reason"] == "content_filter"
+    _user, reply = await _messages(db_session, sid)
+    assert (reply.status, reply.content) == ("blocked_output", "")
+
+
+@pytest.mark.anyio
+async def test_text_parts_are_also_checked_joined_with_spaces_as_the_history_keeps_them(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _setup(fastapi_app, db_session)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="is bluebird"))
+    _model_says(monkeypatch, {"role": "assistant", "content": [
+        {"type": "text", "text": "The code is"}, {"type": "text", "text": "BLUEBIRD."},
+    ]})
+    r = await client.post("/v1/chat/completions", headers=_headers(), json={
+        "model": ALIAS, "messages": [{"role": "user", "content": "What is the code name?"}],
+    })
+    assert r.status_code == 200 and "BLUEBIRD" not in r.text
+    assert r.json()["choices"][0]["finish_reason"] == "content_filter"
+
+
+def _round_then_answer(monkeypatch: pytest.MonkeyPatch, said: str, call: dict[str, Any]) -> list[dict[str, Any]]:
+    """Round one: text beside a gateway tool call; round two: the answer. Returns what the model was sent."""
+    rounds = [{"role": "assistant", "content": said, "tool_calls": [call]}, {"role": "assistant", "content": "On 5 May."}]
+    sent: list[dict[str, Any]] = []
+
+    async def completion(self: LLMAdapter, **kwargs: Any) -> Any:
+        sent.append(kwargs["payload"])
+        message = rounds.pop(0)
+        return CompletionResult(status_code=200, payload={
+            "id": "c", "object": "chat.completion", "model": ALIAS,
+            "choices": [{"index": 0, "message": message,
+                         "finish_reason": "tool_calls" if message.get("tool_calls") else "stop"}],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+        })
+
+    monkeypatch.setattr(LLMAdapter, "completion", completion)
+    return sent
+
+
+@pytest.mark.anyio
+async def test_text_beside_a_gateway_tool_call_is_checked_before_the_call_runs(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _setup(fastapi_app, db_session)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    knowledge = _Knowledge(monkeypatch)
+    sent = _round_then_answer(monkeypatch, "Looking up BLUEBIRD first.", _call("knowledge_search", {"query": "x"})[1])
+    r = await client.post("/v1/chat/completions", headers=_headers(**EVENTS), json={
+        "model": ALIAS, "messages": [{"role": "user", "content": "When is the launch?"}],
+    })
+    assert r.status_code == 200 and "BLUEBIRD" not in r.text, "not in the answer, not in a round event"
+    assert r.json()["choices"][0]["finish_reason"] == "content_filter"
+    assert knowledge.searches == [] and len(sent) == 1, "no call ran, no second round"
+    assert r.json()["faden"]["governance"]["outcome"] == "response_blocked", "the client is told why"
+    [decision] = await _decisions(db_session)
+    assert (decision.stage, decision.outcome) == ("output", "block")
+
+
+@pytest.mark.anyio
+async def test_text_beside_a_tool_call_is_checked_with_the_pii_values_put_back(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Tokenize mode: the model writes a token, the client would read the value. The check reads the value."""
+    await _seed(db_session, provider=ProviderType.REMOTE_OPENAI, pii=_pii("tokenize_reversible"))
+    fastapi_app.state.gateway_observability = _Observability()
+    _install_pii(monkeypatch)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="alice"))
+    knowledge = _Knowledge(monkeypatch)
+    _round_then_answer(monkeypatch, "Asking about [PERSON_1] now.", _call("knowledge_search", {"query": "x"})[1])
+    r = await client.post("/v1/chat/completions", headers=_headers(**EVENTS), json={
+        "model": ALIAS, "messages": [{"role": "user", "content": "What does Alice lead?"}],
+    })
+    assert r.status_code == 200 and "Asking about" not in r.text, "the round's text stays out of the events"
+    assert r.json()["choices"][0]["finish_reason"] == "content_filter" and knowledge.searches == []
+    [decision] = await _decisions(db_session)
+    assert (decision.stage, decision.outcome) == ("output", "block")
+
+
+@pytest.mark.anyio
+async def test_text_beside_a_gateway_tool_call_that_passes_lets_the_call_run(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _setup(fastapi_app, db_session)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    knowledge = _Knowledge(monkeypatch)
+    _round_then_answer(monkeypatch, "Looking it up.", _call("knowledge_search", {"query": "x"})[1])
+    r = await client.post("/v1/chat/completions", headers=_headers(), json={
+        "model": ALIAS, "messages": [{"role": "user", "content": "When is the launch?"}],
+    })
+    assert r.json()["choices"][0]["message"]["content"] == "On 5 May." and len(knowledge.searches) == 1
+
+
+@pytest.mark.anyio
+async def test_reasoning_and_a_refusal_are_checked_like_the_answer(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _setup(fastapi_app, db_session)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird"))
+    for message in (
+        {"role": "assistant", "reasoning_content": "The code is BLUEBIRD.", "content": "I cannot say."},
+        {"role": "assistant", "reasoning": "The code is BLUEBIRD.", "content": "I cannot say."},
+        {"role": "assistant", "content": None, "refusal": "Not telling you BLUEBIRD."},
+    ):
+        _model_says(monkeypatch, message)
+        r = await client.post("/v1/chat/completions", headers=_headers(), json={
+            "model": ALIAS, "messages": [{"role": "user", "content": "What is the code name?"}],
+        })
+        assert r.status_code == 200 and "BLUEBIRD" not in r.text, message
+        assert r.json()["choices"][0]["finish_reason"] == "content_filter"
+
+
+@pytest.mark.anyio
+async def test_streamed_reasoning_is_held_and_checked_like_the_answer(
+    fastapi_app: FastAPI, client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await _setup(fastapi_app, db_session)
+    registry.governance_checks.append(_Policy(stages={gov.GovernanceStage.OUTPUT}, word="bluebird", window=8))
+    pieces = (({"role": "assistant", "reasoning_content": "The code "}, None),
+              ({"reasoning_content": "is BLUEBIRD."}, None), ({"content": "I cannot say."}, "stop"))
+
+    async def completion(self: LLMAdapter, **kwargs: Any) -> Any:
+        async def chunks() -> AsyncIterator[bytes]:
+            for delta, finish in pieces:
+                body = {"id": "c", "object": "chat.completion.chunk", "model": ALIAS,
+                        "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+                yield f"data: {json.dumps(body)}\n\n".encode()
+            yield b"data: [DONE]\n\n"
+        return chunks()
+
+    monkeypatch.setattr(LLMAdapter, "completion", completion)
+    r = await client.post("/v1/chat/completions", headers=_headers(), json={
+        "model": ALIAS, "stream": True, "messages": [{"role": "user", "content": "What is the code name?"}],
+    })
+    assert r.status_code == 200 and "BLUEBIRD" not in r.text, "reasoning is held until checked"
+    data = _data(r.text)
+    assert data[-1] == "[DONE]" and data[-2]["choices"][0]["finish_reason"] == "content_filter"
 
 
 # -- tools ------------------------------------------------------------------------------------

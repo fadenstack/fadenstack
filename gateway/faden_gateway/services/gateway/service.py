@@ -683,6 +683,36 @@ def _parts_text(content: list[Any]) -> str:
     )
 
 
+def _choice_text(choice: Any) -> str:
+    """The text of one choice of a whole answer: its reasoning, a refusal and the answer itself.
+
+    The answer is a string or text parts. Parts are read joined as written (a space between them would split a
+    word a check looks for) and joined with spaces, as the chat history keeps them.
+    """
+    message = choice.get("message") if isinstance(choice, dict) else None
+    if not isinstance(message, dict):
+        return ""
+    content = message.get("content")
+    if isinstance(content, list):
+        parts = [
+            p["text"] for p in content
+            if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str)
+        ]
+        joined, spaced = "".join(parts), " ".join(parts)
+        content = joined if joined == spaced else f"{joined}\n\n{spaced}"
+    said = (message.get("reasoning_content") or message.get("reasoning"), message.get("refusal"), content)
+    return "\n\n".join(t for t in said if isinstance(t, str) and t)
+
+
+def _emptied(payload: dict[str, Any]) -> dict[str, Any]:
+    """A refused whole answer as it leaves: every choice empty, ``content_filter``."""
+    choices = payload.get("choices") or []
+    return {**payload, "choices": [
+        {**c, "message": {"role": "assistant", "content": ""}, "finish_reason": "content_filter"}
+        for c in choices if isinstance(c, dict)
+    ]}
+
+
 def _last_user_text(payload: dict[str, Any]) -> str:
     """The text of the last user message: what RAG and skills look up."""
     for msg in reversed(payload.get("messages") or []):
@@ -2113,7 +2143,8 @@ class GatewayService:
             if req.faden_events and isinstance(response_payload, dict):
                 # Beside the OpenAI fields, which an OpenAI client reads as ever.
                 events = [*_pii_events(req), *req.faden_whole]
-                response_payload = {**response_payload, "faden": {"events": events}}
+                faden = response_payload.get("faden") or {}  # a refused tool round's notice stays
+                response_payload = {**response_payload, "faden": {**faden, "events": events}}
             if endpoint == "/v1/chat/completions" and gov.output_window(req.checks):
                 guard = req.steps.start("guard.output")
                 response_payload = await self._check_whole_answer(
@@ -2144,7 +2175,13 @@ class GatewayService:
                     completion_tokens=usage_completion,
                     total_tokens=usage_total,
                     provider_instance_id=req.instance_id,
-                    output_payload=_image_trace(result.payload) if images is not None else result.payload,
+                    # A refused answer: the trace gets the model's payload emptied, never the refused
+                    # text (only its keyed fingerprint is kept, in the decision record), and no restored
+                    # PII. ASVS 5.0 V16.2.5.
+                    output_payload=(
+                        _emptied(result.payload) if req.blocked_output and isinstance(result.payload, dict)
+                        else _image_trace(result.payload) if images is not None else result.payload
+                    ),
                 )
             # Persist assistant response in session
             await self._persist_assistant_response(
@@ -3775,9 +3812,9 @@ class GatewayService:
     ) -> Any:
         """A whole answer an output check refuses: empty, ``content_filter``, ``faden.governance``."""
         choices = (payload or {}).get("choices") or [] if isinstance(payload, dict) else []
-        message = choices[0].get("message") or {} if choices else {}
-        text = message.get("content")
-        if not isinstance(text, str) or not text:
+        # Every choice, and an answer in text parts too: what is not read is not checked (ASVS 5.0 V2.2.1).
+        text = "\n\n".join(t for t in (_choice_text(c) for c in choices) if t)
+        if not text:
             return payload
         ctx = self._context(req, auth, request_id, gov.GovernanceStage.OUTPUT, text=text)
         verdict = await gov.decide(req.checks, ctx)
@@ -3791,8 +3828,7 @@ class GatewayService:
             verdict, outcome="response_blocked", stage=gov.GovernanceStage.OUTPUT, decision_id=decision_id,
             request_id=request_id, session_id=req.session_id,
         )
-        blocked = {**choices[0], "message": {"role": "assistant", "content": ""}, "finish_reason": "content_filter"}
-        return {**payload, "choices": [blocked, *choices[1:]], "faden": {**(payload.get("faden") or {}), "governance": found}}
+        return {**_emptied(payload), "faden": {**(payload.get("faden") or {}), "governance": found}}
 
     async def _mark_turn(self, req: _Prepared, status: str) -> None:
         """Set the status of the user's messages this request stored (``failed``: left out of context)."""
@@ -3893,6 +3929,17 @@ class GatewayService:
             picture_check.checked(client_media, req.picture_room)
             # Before anything is stored or sent: a refused prompt leaves no text.
             req.checks = await self._governance_checks(auth)
+            if gov.output_window(req.checks) and payload.get("n", 1) not in (None, 1):
+                # Answers are checked one at a time: more than one per request would leave the others
+                # unchecked, or mix their streamed pieces (ASVS 5.0 V2.2.1, closed by default).
+                raise GatewayError(
+                    status_code=400,
+                    message="This installation checks answers, so a request may ask for one answer only: "
+                            "leave n out or set it to 1.",
+                    error_type="invalid_request_error",
+                    code="unsupported_parameter",
+                    param="n",
+                )
             if req.checks:
                 # A check a module installed may ask another service: no pooled connection meanwhile.
                 await self._release_request_connection()
@@ -5091,6 +5138,18 @@ class GatewayService:
             message = choices[0].get("message") if choices else None
             if not message or not message.get("tool_calls"):
                 break
+            if gov.output_window(req.checks) and _choice_text(choices[0]):
+                # The text the model writes beside its calls is answer text too: checked before a call
+                # runs or the round reaches the client in its event. Refused, the round is the answer,
+                # emptied (ASVS 5.0 V2.2.1).
+                # Read as the client would get it: with the values tokenize mode took out put back.
+                restored = restore_payload(result.payload, req.token_mapping, req.client_tools)
+                checked = await self._check_whole_answer(req, restored, auth=auth, request_id=request_id)
+                if req.blocked_output:
+                    result = UpstreamResult(
+                        status_code=result.status_code, payload=checked, headers=dict(result.headers),
+                    )
+                    break
             # Each call its own id before anything is keyed by it (tool_stream.assign_ids); changed in place,
             # so a round handed to the client carries the same ids.
             req.assigned_call_ids |= assign_ids(message["tool_calls"])
