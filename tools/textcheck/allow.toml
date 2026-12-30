@@ -545,10 +545,10 @@ reason = "Names the answer option 'immer'; the gateway only asks (openWorld, gat
 rule = "absolute-words"
 path = "docs/help/pages/administer/policies.md"
 text = "text itself is never stored: only a keyed fingerprint"
-reason = "Decision record: content_hmac only (gateway/faden_gateway/services/gateway/governance.py:437-459); chat history: the row is emptied, status blocked_output; trace: the model's payload emptied (gateway/faden_gateway/services/gateway/service.py:2169); every choice checked, n>1 refused while answers are checked (gateway/faden_gateway/services/gateway/service.py:686-702, :3818, :3918-3929); a refused streamed window never leaves govern_sse."
+reason = "Decision record: content_hmac only (gateway/faden_gateway/services/gateway/governance.py:437-459); chat history: the row is emptied, status blocked_output; trace: the model's payload emptied (gateway/faden_gateway/services/gateway/service.py:2182); every choice, its reasoning and the text beside tool calls checked, n>1 refused while answers are checked (gateway/faden_gateway/services/gateway/service.py:686-715, :3831, :3932-3944, :5146); a refused streamed window never leaves govern_sse."
 
 [[allow]]
 rule = "absolute-words"
 path = "docs/help/pages-de/administer/policies.md"
 text = "Der abgelehnte Text selbst wird nie gespeichert"
-reason = "Decision record: content_hmac only (gateway/faden_gateway/services/gateway/governance.py:437-459); chat history: the row is emptied, status blocked_output; trace: the model's payload emptied (gateway/faden_gateway/services/gateway/service.py:2169); every choice checked, n>1 refused while answers are checked (gateway/faden_gateway/services/gateway/service.py:686-702, :3818, :3918-3929); a refused streamed window never leaves govern_sse."
+reason = "Decision record: content_hmac only (gateway/faden_gateway/services/gateway/governance.py:437-459); chat history: the row is emptied, status blocked_output; trace: the model's payload emptied (gateway/faden_gateway/services/gateway/service.py:2182); every choice, its reasoning and the text beside tool calls checked, n>1 refused while answers are checked (gateway/faden_gateway/services/gateway/service.py:686-715, :3831, :3932-3944, :5146); a refused streamed window never leaves govern_sse."
