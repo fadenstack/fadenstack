@@ -285,8 +285,9 @@ dem Server ein neues Tool-Präfix.
 **Agenten → Governance → Tool-Klassen** legt nach Muster fest, was Tools tun: **lesen**, **schreiben**,
 **zerstörend** oder **Wie sein MCP-Server angibt** (dem vertrauen, was der MCP-Server des Tools über das Tool
 angibt). **Wirkt nach außen** kennzeichnet ein Tool, das über die Organisation hinaus wirkt: Unterhalb von
-**Automatisch** fragt ein Aufruf nach, auch bei einem lesenden Tool, und die Person kann ihn nur für diesen Chat
-erlauben, nicht immer, denn was das Tool bekommt, verlässt die Organisation.
+**Automatisch** fragt ein Aufruf nach, auch bei einem lesenden Tool. Die Nachfrage bittet die App, keine Antwort „immer“
+anzubieten, denn was das Tool bekommt, verlässt die Organisation. Die App entscheidet: Der Chat der Konsole bietet nur
+Ja oder Nein, und Apps auf einem Fadenstack-SDK vor 0.3.0 übergehen die Bitte.
 Bei einem lesenden oder schreibenden Tool, das in den **Host-Tools** des Agenten auf **Nie nachfragen** steht,
 entfällt diese Nachfrage. Soll es trotzdem nachfragen, geben Sie ihm eine [Tool-Regel](#tool-rules) mit
 **Erst nachfragen**. **Automatisch** führt es aus, wie seine
@@ -318,8 +319,8 @@ nach, außer die **Host-Tools** des Agenten stufen es ein.
 
 | Tool | Klasse | Erreicht das Modell, wo der Agent erlaubt |
 |---|---|---|
-| `find_tool` | lesen | immer |
-| `read_result` (liest ein früheres Tool-Ergebnis des Chats wieder ein) | lesen | immer |
+| `find_tool` | lesen | immer, außer im Tool-Modus **Aus** oder bei einer Regel **Sperren** |
+| `read_result` (liest ein früheres Tool-Ergebnis des Chats wieder ein) | lesen | immer, außer im Tool-Modus **Aus** oder bei einer Regel **Sperren** |
 | `load_skill`, `read_skill_resource` (die eigenen Skills der Person) | lesen | **Lokale Skills** |
 | `web_search` | lesen, wirkt nach außen: fragt unterhalb von **Automatisch** nach, außer eine Erlaubnis deckt es ab | **Lokale MCP-Server** |
 | `run_skill_script` | | nie: Skript-Ausführung bleibt aus |

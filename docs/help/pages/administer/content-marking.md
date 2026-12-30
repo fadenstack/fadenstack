@@ -116,7 +116,8 @@ these answers by their receipt.
     With the text watermark, the model's choice of words is keyed, so exactly the same request would get exactly
     the same answer. Fadenstack therefore varies each request to a watermarking model invisibly: trying again
     gives a new answer, as it does without the watermark, and a request with a `seed` gets the same answer
-    for the same seed. Several answers to one request (`n`) come only without streaming.
+    for the same seed. Several answers to one request (`n`) come only without streaming. While a module checks the
+    answers, a chat request with `n` above 1 is refused with error 400.
 
 ## The runtime decides
 

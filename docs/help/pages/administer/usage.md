@@ -145,8 +145,9 @@ person's under another name.
 ### Which days count
 
 The **Usage** page counts finished days only. A day is finished about two days after it ends, so today and
-yesterday are never on the page yet. A finished day keeps its figures, also when a late record comes in. Rows,
-months and hours are worked out per day, then added up.
+yesterday are not on the page yet. **Show anyway** is the exception: it shows the live daily figures, unfinished days
+included. A finished day keeps its figures, also when a late record comes in. Rows, months and hours are worked out per
+day, then added up.
 
 The page says how many days of the period it left out, for each reason:
 
@@ -293,7 +294,7 @@ how many there were ("Requests without a price"), so you know the estimate is sh
 | You see | What to do |
 |---|---|
 | The figures are empty | No requests in the range, or the gateway cannot write its log. Send a message in the chat, wait a few minutes, then refresh. |
-| A request from a moment ago is missing on **Usage** or **My usage** | **My usage** adds up the request log every few minutes: refresh a little later. **Usage** counts a day about two days after it ends, so today and yesterday are never on it yet. |
+| A request from a moment ago is missing on **Usage** or **My usage** | **My usage** adds up the request log every few minutes: refresh a little later. **Usage** counts a day about two days after it ends, so today and yesterday are not on it yet, except under **Show anyway**. |
 | On **Usage**, a row says **Fewer than 5 people**, or a day shows no figures | Fewer than five people used that agent, model, provider or day: their figures are kept together on purpose (see [The minimum group size](#the-minimum-group-size)). A day can also be not finished yet, around a change of the time zone, or older than the daily figures are kept. The page says how many days each reason left out. |
 | Spend shows "None" or looks too low | The models used have no price. Set them as above. |
 | People get a message about the instance's limit | A limit for the whole instance was reached. Raise it under **Settings → Usage and privacy**, or wait until it starts again: the next minute, or midnight for the daily limit. |
