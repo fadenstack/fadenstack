@@ -25,6 +25,86 @@
 series: []
 
 releases:
+  - version: 0.7.5
+    channel: stable
+    date: ""
+    severity: security
+    summary: >-
+      Security update: 0.7.5 fixes 15 flaws. Before upgrading, set `FADEN_LOG_RETENTION_DAYS` to keep logs older than
+      7 days. Then re-run each machine's install line. Details: https://fadenstack.com/security/notices/
+    highlights:
+      - "Outside dev, the backend, gateway and MCP stop if a key they need is empty in `.env`. If you wrote `.env` by hand, fill in its keys before the upgrade."
+      - "On Linux machines where the agent does not run as root, run `sudo faden-agent init` once after the agent update. Until then, **System Updates** uses the earlier, wider rule and shows a notice."
+      - "The upgrade downloads a new runtime image per kind of machine: about 4.5 GB for x86_64, 10 GB for DGX Spark. Both kinds now need 180 GB of server disk."
+      - "People signed in over HTTPS sign in once more after the upgrade."
+      - "Tracing to another machine is now encrypted. For a plain collector on another machine, set `FADEN_GATEWAY_OPENTELEMETRY_INSECURE` and `FADEN_BACKEND_OPENTELEMETRY_INSECURE` to `true`."
+      - "Loki and Prometheus now answer only with their token from `.env`. Tools that read them directly need it too. Grafana's port 3001 now admits only console sessions that may read logs and the audit log."
+      - "A machine must join with an IP address of its own. A host name is refused (`403`). A loopback address or the server's own host joins only with `faden deploy --local-node`."
+      - "When the server and its models share a machine, `faden tune` keeps a share of its memory for models (70 % on a DGX Spark). Models that would pass it are refused."
+      - "Administrators can now allow a read or write tool by name, so it runs without asking, also in **Ask**. A **Deny** or **Ask first** rule still wins. Allow rules from before 0.7.5 changed nothing, so the upgrade switches them off. Switched back on, each lets its tools run unasked. Each signed-in person can add their own stricter rules but cannot allow a tool."
+      - "Requests waiting for a busy model now take turns, each person's oldest first. A person's fifth waiting request gets `429`. After 15 seconds, not 30, a request still waiting gets `503`."
+      - "A signed-out device now loses access at its next request, not when its token runs out."
+      - "On an NVIDIA Arm server, **Local Docker** now uses NVIDIA's NGC image from `nvcr.io` by default."
+      - "Fixed: `faden down --volumes` and `--all` now list what they delete and ask first. The default is no. Without an answer, nothing is deleted and the exit code is 1. Scripts skip the question with `-y`."
+      - "Fixed: **Local Docker** models start and answer chats in a standard install, also when the name holds a \"/\"."
+      - "Fixed: With **Legacy GPU support** ticked, models on Local Docker start again. Since 0.4.2, vLLM 0.6.6 exited at once. Runtimes without the tick no longer get the legacy settings."
+      - "Fixed: A drain no longer restarts Serve's controller, so models on the machines that stay keep serving."
+      - "Fixed: Machines with different model folders, such as one joined with agent 0.3.3, now serve one model together. If that cannot work, the deployment stays **Preparing** and says why."
+      - "Fixed: Where traces keep content, a refused answer is no longer traced."
+      - "Fixed: A long answer keeps its model slot. Before, it stopped counting against **Requests at once** after 90 seconds."
+      - "Known limit: Across a cluster, the memory slider and command preview can show more than a copy gets. The review step shows the real size. Set **Accelerators per copy** first, or later under **Scale**."
+      - "Known limit: Cancelling a machine's removal while a model's copies move can leave that model without a serving copy for up to about a minute. Other models keep serving."
+      - "Known limit: On Windows, `faden deploy --local-node` is refused when server and machine share a WSL distribution with mirrored networking and Docker Desktop is on the PC. Use `--local-node-advertise-host` with another address of the PC."
+      - "Known limit: An allow for `mcp.<server>.*` also covers an MCP server set up before 0.7.1 whose tool prefix starts with `<server>.`. Name that server's tools exactly, or give it a new prefix."
+    fixes:
+      - id: ""
+        severity: medium
+        summary: "A custom role with `observability:read` could read every log line and metric in Grafana, audit lines included. Grafana now also needs `logs:read` and `audit:read`. Affected: 0.4.2 to 0.7.4.1. Rated medium (4.3 of 10)."
+      - id: ""
+        severity: medium
+        summary: "Comparing two Usage date ranges one day apart could show that day's figures below the minimum group size. The minimum now applies to each finished day, so totals are a lower bound. Affected: 0.6.0 to 0.7.4.1. Rated medium (4.3 of 10)."
+      - id: ""
+        severity: medium
+        summary: "On the LLM Calls page, anyone who knew a person's user id could find that person's calls. A call also named its agent or team when only one person held it. The update takes `llm.graph:read` from operators and viewers, but not from custom roles. Affected: 0.6.0 to 0.7.4.1. Rated medium (4.3 of 10)."
+      - id: ""
+        severity: medium
+        summary: "The scheduler's job list showed document names from every knowledge collection, also to readers who could not open them. It now shows only what the reader may read. Affected: 0.4.2 to 0.7.4.1. Rated medium (4.3 of 10)."
+      - id: ""
+        severity: medium
+        summary: "Behind a proxy, signing in an app with a code skipped the step that asks for the code the app shows. Approving a link from someone else could then sign their app in to your account. This closes the gap the Help named from 0.7.3. Affected: 0.7.1 to 0.7.4.1. Rated medium (4.2 of 10)."
+      - id: ""
+        severity: medium
+        summary: "`faden restore` now decrypts a backup in the install folder, so a backup on a NAS or USB disk stays encrypted. Copies earlier versions left in a backup's `.opened` folder stay until you delete them. `faden backup` and `faden secrets status` give the command. Affected: `faden` CLI 0.5.0 to 0.7.4.1. Rated medium (5.3 of 10)."
+      - id: ""
+        severity: medium
+        summary: "The audit log's CSV export kept cells that start like a formula, so a spreadsheet program could run them. Anyone could plant such a cell without an account. Such cells are now kept as text. Affected: 0.5.0 to 0.7.4.1. Rated medium (4.2 of 10)."
+      - id: ""
+        severity: low
+        summary: "The console's cookie sign-in checked a request's origin only when the browser already had the sign-in cookie. So another site could sign a signed-out browser in to an account the attacker chose. Affected: 0.4.2 to 0.7.4.1. Rated low (2.6 of 10)."
+      - id: ""
+        severity: low
+        summary: "Password reset and e-mail verification answered faster for an address without an active account. They now answer alike for every address. Affected: 0.4.2 to 0.7.4.1. Rated low (3.7 of 10)."
+      - id: ""
+        severity: low
+        summary: "Operators could find every person and team in the agent picker by part of a name or address. Now only those who may grant access can. Affected: 0.4.2 to 0.7.4.1. Rated low (2.7 of 10)."
+      - id: ""
+        severity: low
+        summary: "On installs first set up with 0.4.2 or 0.4.3, Grafana, RabbitMQ and Langfuse shared the console administrator's password. The upgrade gives each its own. Change that password if unencrypted backups from before the upgrade exist. Do the same if `~/fadenstack/.bootstrap-credentials` is still there or `LANGFUSE_BIND` was set. Then delete `.bootstrap-credentials`. Rated low."
+      - id: ""
+        severity: low
+        summary: "Someone allowed to use the same model could guess, by timing answers closely, whether another person sent the same prompt start. No text was handed out. Now each person has their own cache on Fadenstack's vLLM engines, except older ones. `FADEN_GATEWAY_PROMPT_CACHE_SCOPE=team` shares one per usage group. Affected: 0.4.2 to 0.7.4.1. Rated low (3.1 of 10)."
+      - id: ""
+        severity: low
+        summary: "Where an installed extension checks answers, any signed-in chat user could get model text past it, through four gaps such as reasoning fields. All four are now checked. While an answer check is installed, a request with `n` above 1 gets error 400. Affected: 0.4.2 to 0.7.4.1. Rated low (3.1 of 10)."
+      - id: ""
+        severity: low
+        summary: "If a model's **Requests at once** was 2 or more, a signed-in user could run more requests on it than allowed. They gave several requests the same `x-request-id`. Knowing another request's `x-request-id`, they could also free its slot, at any setting. No data was exposed. Affected: 0.4.2 to 0.7.4.1. Rated low (3.1 of 10)."
+      - id: ""
+        severity: medium
+        summary: "On a Mac, the model engine of node agent 0.3.0 and 0.3.2 answered on loopback without a sign-in. Other programs and containers there could send it requests. Node agent 0.3.3 answers on a Unix socket only the agent's account can reach. Affected: node agent 0.3.0 and 0.3.2 on Macs. Rated medium (4.4 of 10)."
+    upgrade_from: 0.4.0
+    components:
+      agent: 0.3.3
   - version: 0.7.4.1
     channel: stable
     date: ""
