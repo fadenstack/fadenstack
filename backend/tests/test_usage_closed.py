@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -262,7 +263,14 @@ async def test_a_time_zone_changed_back_is_not_found_again(
         response = await client.put("/api/admin/usage/settings", json={"time_zone": zone})
         assert response.status_code == status.HTTP_200_OK, response.text
     before = await _days(gateway)
-    config = await usage_config.read(gateway)
+    # The zone changes ran on today's clock, so the pass does too; D1 is a fixed day. Both retentions
+    # reach back to D1, so the purge (tested on its own below) leaves it, on any date this runs.
+    today = datetime.now(UTC).date()
+    config = replace(
+        await usage_config.read(gateway),
+        hourly_retention_days=(today - D1).days + 2,
+        daily_retention_months=(today.year - D1.year) * 12 + today.month - D1.month + 2,
+    )
 
     await closed.run_pass(gateway, gateway, config, datetime.now(UTC))
 

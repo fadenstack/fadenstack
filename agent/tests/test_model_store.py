@@ -193,6 +193,9 @@ def _start(monkeypatch: pytest.MonkeyPatch, home: Path) -> tuple[list[str], list
     monkeypatch.setattr(cli, "_require_linux", lambda: None)
     monkeypatch.setattr(cli, "_sudo_prefix", lambda: ["sudo"])
     monkeypatch.setattr(cli, "_agent_binary", lambda **_k: "/usr/local/bin/faden-agent")
+    # The path is made up, so its folders are this machine's: on CI runners every account may write to
+    # /usr/local/bin. Which folders the service accepts is tested in test_service_binary.py.
+    monkeypatch.setattr(cli, "_service_binary_problem", lambda _path: None)
     monkeypatch.setenv("FADEN_NODE_AGENT_BACKEND_URL", "http://192.0.2.1:8000")
     cli.cmd_start(user=False)
     return lines, commands

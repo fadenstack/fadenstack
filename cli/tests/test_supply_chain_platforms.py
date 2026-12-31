@@ -83,6 +83,9 @@ def _run(tmp_path: Path, manifests: dict[str, bytes], digests: dict[str, str] | 
     )
     (bin_dir / "python3").write_text(f'#!/usr/bin/env bash\nexec "{Path(sys.executable).as_posix()}" "$@"\n',
                                      encoding="utf-8", newline="\n")
+    for stub in bin_dir.iterdir():
+        # Linux bash skips a file without the execute bit and runs the real docker and python3 instead.
+        stub.chmod(0o755)
     env = {
         **os.environ,
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
