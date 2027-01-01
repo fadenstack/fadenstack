@@ -4,8 +4,8 @@
   "author": "Fadenstack",
   "role": "Document Creator",
   "timestamp": "2026-12-12T11:29:00Z",
-  "version": 16,
-  "last_updated": "2026-12-27T11:51:00Z",
+  "version": 17,
+  "last_updated": "2027-01-01T10:10:00Z",
   "statements": [
     {
       "vulnerability": {
@@ -11513,86 +11513,6 @@
     },
     {
       "vulnerability": {
-        "name": "CVE-2026-103995",
-        "aliases": [
-          "BIT-libpython-2026-103995",
-          "BIT-python-2026-103995",
-          "BIT-python-min-2026-103995",
-          "PSF-2026-47"
-        ]
-      },
-      "timestamp": "2026-12-15T08:46:00Z",
-      "products": [
-        {
-          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
-          "subcomponents": [
-            {
-              "@id": "pkg:generic/python@3.13.18"
-            }
-          ]
-        },
-        {
-          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
-          "subcomponents": [
-            {
-              "@id": "pkg:generic/python@3.13.18"
-            }
-          ]
-        },
-        {
-          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
-          "subcomponents": [
-            {
-              "@id": "pkg:generic/python@3.13.18"
-            }
-          ]
-        },
-        {
-          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
-          "subcomponents": [
-            {
-              "@id": "pkg:generic/python@3.13.18"
-            }
-          ]
-        },
-        {
-          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
-          "subcomponents": [
-            {
-              "@id": "pkg:generic/python@3.13.18"
-            }
-          ]
-        }
-      ],
-      "status": "under_investigation",
-      "status_notes": "Python can misread a malformed answer from an HTTP server. The backend uses this code for Prometheus and the Docker service of its own installation. We are still checking the libraries."
-    },
-    {
-      "vulnerability": {
-        "name": "CVE-2026-103995",
-        "aliases": [
-          "BIT-libpython-2026-103995",
-          "BIT-python-2026-103995",
-          "BIT-python-min-2026-103995",
-          "PSF-2026-47"
-        ]
-      },
-      "timestamp": "2026-12-15T08:46:00Z",
-      "products": [
-        {
-          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
-          "subcomponents": [
-            {
-              "@id": "pkg:generic/python@3.13.18"
-            }
-          ]
-        }
-      ],
-      "status": "under_investigation",
-      "status_notes": "Python can misread a malformed answer from an HTTP server. The backend uses this code for Prometheus and the Docker service of its own installation. We are still checking the libraries. An MCP server that an administrator adds runs its own code and is not covered by this statement."
-    },
-    {
-      "vulnerability": {
         "name": "CVE-2026-107675"
       },
       "products": [
@@ -18210,6 +18130,1207 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
       "impact_statement": "From Debian's linux source package, these images hold only linux-libc-dev: the kernel's header files for programs, which gcc and libc6-dev need. The package contains no kernel code. A container runs on its host's kernel, never on one from its image."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-jpqc-cvpm-8cx4",
+        "aliases": [
+          "RUSTSEC-2026-0752"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The image runs no service of its own, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-jpqc-cvpm-8cx4",
+        "aliases": [
+          "RUSTSEC-2026-0752"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-jpqc-cvpm-8cx4",
+        "aliases": [
+          "RUSTSEC-2026-0752"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-jpqc-cvpm-8cx4",
+        "aliases": [
+          "RUSTSEC-2026-0752"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code. An MCP server that an administrator adds may start with uv or uvx; without the native keyring, uv opens no D-Bus connection. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-jpqc-cvpm-8cx4",
+        "aliases": [
+          "RUSTSEC-2026-0752"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-jpqc-cvpm-8cx4",
+        "aliases": [
+          "RUSTSEC-2026-0752"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-pw6x-mf6v-82h4",
+        "aliases": [
+          "RUSTSEC-2026-0724"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The image runs no service of its own, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-pw6x-mf6v-82h4",
+        "aliases": [
+          "RUSTSEC-2026-0724"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-pw6x-mf6v-82h4",
+        "aliases": [
+          "RUSTSEC-2026-0724"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-pw6x-mf6v-82h4",
+        "aliases": [
+          "RUSTSEC-2026-0724"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code. An MCP server that an administrator adds may start with uv or uvx; without the native keyring, uv opens no D-Bus connection. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-pw6x-mf6v-82h4",
+        "aliases": [
+          "RUSTSEC-2026-0724"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-pw6x-mf6v-82h4",
+        "aliases": [
+          "RUSTSEC-2026-0724"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 is in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-v9rf-3vmw-55xv",
+        "aliases": [
+          "RUSTSEC-2026-0740",
+          "RUSTSEC-2026-0741",
+          "RUSTSEC-2026-0751"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            },
+            {
+              "@id": "pkg:cargo/zvariant@5.11.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 and zvariant 5.11.0 are in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The image runs no service of its own, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-v9rf-3vmw-55xv",
+        "aliases": [
+          "RUSTSEC-2026-0740",
+          "RUSTSEC-2026-0741",
+          "RUSTSEC-2026-0751"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            },
+            {
+              "@id": "pkg:cargo/zvariant@5.11.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 and zvariant 5.11.0 are in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-v9rf-3vmw-55xv",
+        "aliases": [
+          "RUSTSEC-2026-0740",
+          "RUSTSEC-2026-0741",
+          "RUSTSEC-2026-0751"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            },
+            {
+              "@id": "pkg:cargo/zvariant@5.11.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 and zvariant 5.11.0 are in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-v9rf-3vmw-55xv",
+        "aliases": [
+          "RUSTSEC-2026-0740",
+          "RUSTSEC-2026-0741",
+          "RUSTSEC-2026-0751"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            },
+            {
+              "@id": "pkg:cargo/zvariant@5.11.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 and zvariant 5.11.0 are in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code. An MCP server that an administrator adds may start with uv or uvx; without the native keyring, uv opens no D-Bus connection. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-v9rf-3vmw-55xv",
+        "aliases": [
+          "RUSTSEC-2026-0740",
+          "RUSTSEC-2026-0741",
+          "RUSTSEC-2026-0751"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            },
+            {
+              "@id": "pkg:cargo/zvariant@5.11.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 and zvariant 5.11.0 are in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "GHSA-v9rf-3vmw-55xv",
+        "aliases": [
+          "RUSTSEC-2026-0740",
+          "RUSTSEC-2026-0741",
+          "RUSTSEC-2026-0751"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:cargo/zbus@5.15.0"
+            },
+            {
+              "@id": "pkg:cargo/zvariant@5.11.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "zbus 5.15.0 and zvariant 5.11.0 are in this image only inside uv 0.13.13, the installer that builds it. uv uses D-Bus only for its native keyring, which nothing in the image switches on, and the image has no D-Bus bus. The service starts with Python, not uv, so no D-Bus message reaches this code."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-137940",
+        "aliases": [
+          "GHSA-rr9w-vmjp-9cg9"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pillow@13.0.0"
+            }
+          ]
+        },
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:pypi/pillow@13.0.0"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "The defect is in the integer divide and modulo operators of Pillow's ImageMath, which only PIL.ImageMath loads. Nothing in this image calls ImageMath: the Fadenstack code names it nowhere, and no installed package outside Pillow names it."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-161970",
+        "aliases": [
+          "GHSA-q375-c72j-q2hj"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-161993",
+        "aliases": [
+          "GHSA-fv35-hr65-fh5c"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-162021",
+        "aliases": [
+          "GHSA-2h56-6pjq-xv8m"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-162093",
+        "aliases": [
+          "GHSA-5vw7-xqq4-x9hg"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-162094",
+        "aliases": [
+          "GHSA-9pfw-68pj-348w"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-162095",
+        "aliases": [
+          "GHSA-hjrx-998g-jwmr"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-162097",
+        "aliases": [
+          "GHSA-8282-h5g3-523j"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-162099",
+        "aliases": [
+          "GHSA-844h-fxvq-x544"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-162100",
+        "aliases": [
+          "GHSA-p4w4-63wp-74wq"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-162101",
+        "aliases": [
+          "GHSA-5mp5-f8vr-fwgg"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-162102",
+        "aliases": [
+          "GHSA-qm2x-gh7j-rqqf"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/tar@7.5.22"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "tar 7.5.22 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it to unpack the MCP servers that an administrator configures, and the packages these need. The MCP server then runs the code of those packages. Whoever controls such a package therefore already runs code in this container, with the same rights, and a crafted archive gives them nothing more. No archive from a user, a request or a model reaches this tar. No npm release contains a fixed tar (8.0.2 or later) yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-162268",
+        "aliases": [
+          "GHSA-w4g8-mp59-hhc3"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/glob@13.0.6"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "glob 13.0.6 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it when it starts the MCP servers that an administrator configures. Whoever controls such a package already runs code in this container, with the same rights, and a crafted pattern gives them nothing more. No pattern from a user, a request or a model reaches this library. No npm release contains the fixed version yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-162270",
+        "aliases": [
+          "GHSA-ph72-6qx5-m2gq"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/glob@13.0.6"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "impact_statement": "glob 13.0.6 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it when it starts the MCP servers that an administrator configures. Whoever controls such a package already runs code in this container, with the same rights, and a crafted pattern gives them nothing more. No pattern from a user, a request or a model reaches this library. No npm release contains the fixed version yet."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-144684",
+        "aliases": [
+          "GHSA-67xj-gfww-g738"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:npm/postcss-selector-parser@7.1.6"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "postcss-selector-parser 7.1.6 is in the MCP image only inside the npm command line tool (npm 11.21.3). npm uses it only for `npm query` and `npm sbom`; starting an MCP server with npx runs neither. Whoever controls a package that an administrator configures already runs code in this container, with the same rights."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-103995",
+        "aliases": [
+          "BIT-libpython-2026-103995",
+          "BIT-python-2026-103995",
+          "BIT-python-min-2026-103995",
+          "PSF-2026-47"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Python can misread a malformed answer from an HTTP server. This image runs no service of its own and makes no HTTP request."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-103995",
+        "aliases": [
+          "BIT-libpython-2026-103995",
+          "BIT-python-2026-103995",
+          "BIT-python-min-2026-103995",
+          "PSF-2026-47"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Python can misread a malformed answer from an HTTP server. The backend uses this code only for Prometheus, the Docker service of its own installation and an error tracker that the operator sets. No other party chooses these servers."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-103995",
+        "aliases": [
+          "BIT-libpython-2026-103995",
+          "BIT-python-2026-103995",
+          "BIT-python-min-2026-103995",
+          "PSF-2026-47"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Python can misread a malformed answer from an HTTP server. The gateway uses this code only for servers that the operator or an administrator configures, such as a model provider reached through Amazon's SDK, and for fixed download hosts."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-103995",
+        "aliases": [
+          "BIT-libpython-2026-103995",
+          "BIT-python-2026-103995",
+          "BIT-python-min-2026-103995",
+          "PSF-2026-47"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Python can misread a malformed answer from an HTTP server. The MCP service uses this code only for an error tracker that the operator sets. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-103995",
+        "aliases": [
+          "BIT-libpython-2026-103995",
+          "BIT-python-2026-103995",
+          "BIT-python-min-2026-103995",
+          "PSF-2026-47"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Python can misread a malformed answer from an HTTP server. The PII service uses this code only for fixed download hosts over HTTPS, such as the public suffix list, and for an error tracker that the operator sets."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-103995",
+        "aliases": [
+          "BIT-libpython-2026-103995",
+          "BIT-python-2026-103995",
+          "BIT-python-min-2026-103995",
+          "PSF-2026-47"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Python can misread a malformed answer from an HTTP server. The skills service uses this code only for an error tracker that the operator sets."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-147483",
+        "aliases": [
+          "BIT-libpython-2026-147483",
+          "BIT-python-2026-147483",
+          "BIT-python-min-2026-147483",
+          "PSF-2026-54"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "Python accepts an answer with conflicting Content-Length headers and picks one. This image runs no service of its own and makes no HTTP request."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-147483",
+        "aliases": [
+          "BIT-libpython-2026-147483",
+          "BIT-python-2026-147483",
+          "BIT-python-min-2026-147483",
+          "PSF-2026-54"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Python accepts an answer with conflicting Content-Length headers and picks one. The backend uses this code only for Prometheus, the Docker service of its own installation and an error tracker that the operator sets. No other party chooses these servers."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-147483",
+        "aliases": [
+          "BIT-libpython-2026-147483",
+          "BIT-python-2026-147483",
+          "BIT-python-min-2026-147483",
+          "PSF-2026-54"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Python accepts an answer with conflicting Content-Length headers and picks one. The gateway uses this code only for servers that the operator or an administrator configures, such as a model provider reached through Amazon's SDK, and for fixed download hosts."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-147483",
+        "aliases": [
+          "BIT-libpython-2026-147483",
+          "BIT-python-2026-147483",
+          "BIT-python-min-2026-147483",
+          "PSF-2026-54"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Python accepts an answer with conflicting Content-Length headers and picks one. The MCP service uses this code only for an error tracker that the operator sets. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-147483",
+        "aliases": [
+          "BIT-libpython-2026-147483",
+          "BIT-python-2026-147483",
+          "BIT-python-min-2026-147483",
+          "PSF-2026-54"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Python accepts an answer with conflicting Content-Length headers and picks one. The PII service uses this code only for fixed download hosts over HTTPS, such as the public suffix list, and for an error tracker that the operator sets."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-147483",
+        "aliases": [
+          "BIT-libpython-2026-147483",
+          "BIT-python-2026-147483",
+          "BIT-python-min-2026-147483",
+          "PSF-2026-54"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "Python accepts an answer with conflicting Content-Length headers and picks one. The skills service uses this code only for an error tracker that the operator sets."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124249",
+        "aliases": [
+          "BIT-libpython-2026-124249",
+          "BIT-python-2026-124249",
+          "BIT-python-min-2026-124249",
+          "PSF-2026-53"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/base?repository_url=ghcr.io/fadenstack/base",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "An expired cookie in a server's answer can delete cookies of other domains from a shared cookie jar. This image runs no service of its own, so no server answer reaches a cookie jar."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124249",
+        "aliases": [
+          "BIT-libpython-2026-124249",
+          "BIT-python-2026-124249",
+          "BIT-python-min-2026-124249",
+          "PSF-2026-53"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/skills?repository_url=ghcr.io/fadenstack/skills",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact_statement": "An expired cookie in a server's answer can delete cookies of other domains from a shared cookie jar. The skills service keeps no cookie jar for outside servers."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124249",
+        "aliases": [
+          "BIT-libpython-2026-124249",
+          "BIT-python-2026-124249",
+          "BIT-python-min-2026-124249",
+          "PSF-2026-53"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/mcp?repository_url=ghcr.io/fadenstack/mcp",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "An expired cookie in a server's answer can delete cookies of other domains from a shared cookie jar. Each MCP server connection has its own client and cookie jar. An MCP server that an administrator adds runs its own code and is not covered by this statement."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124249",
+        "aliases": [
+          "BIT-libpython-2026-124249",
+          "BIT-python-2026-124249",
+          "BIT-python-min-2026-124249",
+          "PSF-2026-53"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/pii?repository_url=ghcr.io/fadenstack/pii",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact_statement": "An expired cookie in a server's answer can delete cookies of other domains from a shared cookie jar. Its jars for outside servers hold only cookies of fixed download hosts."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124249",
+        "aliases": [
+          "BIT-libpython-2026-124249",
+          "BIT-python-2026-124249",
+          "BIT-python-min-2026-124249",
+          "PSF-2026-53"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/gateway?repository_url=ghcr.io/fadenstack/gateway",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "affected",
+      "impact_statement": "An expired cookie in a server's answer can delete cookies of other domains from a shared cookie jar. The gateway keeps one cookie jar for the model servers it streams from directly with the same connection settings. So one configured server can delete another's cookies that carry a Domain attribute. The gateway signs in to model servers with keys or tokens, not cookies.",
+      "action_statement": "Add only upstream servers you trust."
+    },
+    {
+      "vulnerability": {
+        "name": "CVE-2026-124249",
+        "aliases": [
+          "BIT-libpython-2026-124249",
+          "BIT-python-2026-124249",
+          "BIT-python-min-2026-124249",
+          "PSF-2026-53"
+        ]
+      },
+      "timestamp": "2027-01-01T10:10:00Z",
+      "products": [
+        {
+          "@id": "pkg:oci/backend?repository_url=ghcr.io/fadenstack/backend",
+          "subcomponents": [
+            {
+              "@id": "pkg:generic/python@3.13.18"
+            }
+          ]
+        }
+      ],
+      "status": "affected",
+      "impact_statement": "An expired cookie in a server's answer can delete cookies of other domains from a shared cookie jar. The backend keeps the cookies of the embedding and rerank servers in one jar, so one can delete the other's cookies that carry a Domain attribute. The backend signs in to them with keys or tokens, not cookies.",
+      "action_statement": "Add only upstream servers you trust."
     }
   ]
 }

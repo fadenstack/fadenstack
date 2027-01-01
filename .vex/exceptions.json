@@ -1,0 +1,16 @@
+{
+  "exceptions": [
+    {
+      "vulnerability": "CVE-2026-124249",
+      "package": "pkg:generic/python@3.13.18",
+      "line": "3.13",
+      "fixed_in": [
+        "3.14.11",
+        "3.15.3"
+      ],
+      "reason": "No CPython 3.13 release has the fix. It is in 3.14.11 and 3.15.3. The flaw only lets one configured server delete cookies that another configured server set. Fadenstack signs in to these servers with keys or tokens, not cookies.",
+      "decided": "2027-01-01",
+      "until": "2027-01-31"
+    }
+  ]
+}
