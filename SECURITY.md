@@ -72,11 +72,25 @@ programs, the wheel and the source archive are incomplete: they leave out the Py
 programs, they also leave out the bundled Python and its native libraries. The scan result of these files does not cover
 the missing parts. Beside each program, `<name>.THIRD-PARTY-NOTICES.txt` lists what it bundles.
 
-The image of the provenance engine (`ghcr.io/fadenstack/provenance`) is built by the engine's own repository and is
-not covered: it carries only the SBOM and build provenance that Docker BuildKit attaches, unsigned, and has no
-CycloneDX file, OpenVEX or Sigstore signature.
+The image of the provenance module (`ghcr.io/fadenstack/provenance`) is built by the module's own repository, for
+linux/amd64 and linux/arm64. From 0.7.5, it is signed with our own cosign key (ECDSA P-256), not with Sigstore's
+keyless signing. The same key signs a SLSA provenance attestation: the record that the image's build workflow writes,
+checked and then signed. These signatures are not recorded in Sigstore's public transparency log, so cosign is told not to look
+for one. The signature covers the image index, which the tag names. A single platform's digest has no signature of its
+own, so check the tag or the index digest. The image also carries the SBOM and build provenance that Docker BuildKit
+attaches, unsigned. It has no CycloneDX file, OpenVEX or keyless Sigstore signature. The public key is at
+<https://fadenstack.com/security/provenance-cosign.pub> and in this repository as `keys/provenance-cosign.pub`. The
+file's SHA-256 is `5eb3c0a77067123b0cc80cac90a7980fe6a88308cb2b70bc6351790577bd2a2b`. `<tag>` is the version without
+the v, for example 0.7.5:
 
-Two more parts are built by their own workflows and are not covered either:
+```bash
+cosign verify --key provenance-cosign.pub --insecure-ignore-tlog=true ghcr.io/fadenstack/provenance:<tag>
+cosign verify-attestation --key provenance-cosign.pub --type slsaprovenance1 --insecure-ignore-tlog=true ghcr.io/fadenstack/provenance:<tag>
+```
+
+We checked these commands with cosign 3.1.4.
+
+Two more parts are built by their own workflows and are not covered:
 
 - the machine agent (`faden-agent`), released here as `node-agent-v<version>`: each file comes with a SHA-256
   checksum and an SPDX SBOM, both unsigned. The SBOM names only the file itself;

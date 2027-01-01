@@ -45,6 +45,7 @@ releases:
       - "Requests waiting for a busy model now take turns, each person's oldest first. A person's fifth waiting request gets `429`. After 15 seconds, not 30, a request still waiting gets `503`."
       - "A signed-out device now loses access at its next request, not when its token runs out."
       - "On an NVIDIA Arm server, **Local Docker** now uses NVIDIA's NGC image from `nvcr.io` by default."
+      - "The provenance image is now signed with our own cosign key, and so is the record of how it was built. Check the tag `0.7.5` or its index digest, not one platform's digest: https://fadenstack.com/security/#signing-key"
       - "Fixed: `faden down --volumes` and `--all` now list what they delete and ask first. The default is no. Without an answer, nothing is deleted and the exit code is 1. Scripts skip the question with `-y`."
       - "Fixed: **Local Docker** models start and answer chats in a standard install, also when the name holds a \"/\"."
       - "Fixed: With **Legacy GPU support** ticked, models on Local Docker start again. Since 0.4.2, vLLM 0.6.6 exited at once. Runtimes without the tick no longer get the legacy settings."
